@@ -10,8 +10,11 @@ struct SessionScreen<Controls: View>: View {
     @State private var selected: String?
     @State private var tab: Tab = .timing
     @State private var lastFlag: TrackFlag = .unknown
+    @State private var feedsOpen = false
 
-    enum Tab: String, CaseIterable { case timing = "Timing", raceControl = "Race control", radio = "Radio", weather = "Weather" }
+    enum Tab: String, CaseIterable {
+        case timing = "Timing", strategy = "Tyres", raceControl = "Control", radio = "Radio", weather = "Weather"
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -84,45 +87,69 @@ struct SessionScreen<Controls: View>: View {
         )
     }
 
+    /// One line with the newest race control message; tap to open the feeds.
+    private var ticker: some View {
+        Button { withAnimation(.snappy) { feedsOpen.toggle() } } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "flag.fill").font(.caption).foregroundStyle(Theme.secondaryText)
+                Text(state.raceControl.first?.message.capitalized ?? "Race control, radio, weather and tyres")
+                    .font(.caption).lineLimit(1).foregroundStyle(.white.opacity(0.85))
+                Spacer(minLength: 4)
+                Image(systemName: feedsOpen ? "chevron.down" : "chevron.up").font(.caption.bold()).foregroundStyle(Theme.secondaryText)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func panel(_ s: String, maxHeight: CGFloat) -> some View {
+        ScrollView {
+            DriverPanel(state: state, number: s) { withAnimation { selected = nil } }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: maxHeight)
+        .fixedSize(horizontal: false, vertical: true)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    /// Phone: the map keeps about half the screen; the driver card sits above the tower instead of over the map.
     private func narrowLayout(_ size: CGSize) -> some View {
         VStack(spacing: 8) {
-            mapBlock.frame(height: max(230, min(size.width * 0.95, size.height * 0.42)))
-                .overlay(alignment: .bottom) {
-                    if let s = selected {
-                        DriverPanel(state: state, number: s) { withAnimation { selected = nil } }
-                            .padding(.horizontal, 8)
-                            .offset(y: 8)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .zIndex(1)
+            mapBlock.frame(height: max(260, min(size.width * 1.05, size.height * 0.5)))
             Picker("", selection: $tab) { ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) } }
                 .pickerStyle(.segmented).padding(.horizontal, 10)
-                .padding(.top, selected == nil ? 0 : 0)
+            if let s = selected, tab == .timing { panel(s, maxHeight: size.height * 0.3).padding(.horizontal, 8) }
             tabContent(wide: false)
         }
     }
 
+    /// Wide (Duo inner screen, landscape): the map gets the whole left side. Feeds fold into a one-line
+    /// ticker, and the driver card goes on top of the tower, so the map never shrinks.
     private func wideLayout(_ size: CGSize) -> some View {
         HStack(spacing: 0) {
             VStack(spacing: 8) {
                 mapBlock
-                if let s = selected {
-                    DriverPanel(state: state, number: s) { withAnimation { selected = nil } }
-                        .padding(.horizontal, 10)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    Picker("", selection: $tab) {
-                        ForEach([Tab.raceControl, .radio, .weather], id: \.self) { Text($0.rawValue) }
+                VStack(spacing: 6) {
+                    ticker
+                    if feedsOpen {
+                        Picker("", selection: $tab) {
+                            ForEach([Tab.raceControl, .strategy, .radio, .weather], id: \.self) { Text($0.rawValue) }
+                        }
+                        .pickerStyle(.segmented)
+                        ScrollView { VStack(alignment: .leading) { feed(tab == .timing ? .raceControl : tab) }.padding(.horizontal, 4) }
+                            .frame(height: size.height * 0.3)
                     }
-                    .pickerStyle(.segmented).padding(.horizontal, 10)
-                    ScrollView { VStack(alignment: .leading) { feed(tab == .timing ? .raceControl : tab) }.padding(.horizontal, 14) }
-                        .frame(maxHeight: size.height * 0.28)
                 }
+                .padding(.horizontal, 10).padding(.bottom, 6)
             }
-            .frame(width: size.width * (size.width > 900 ? 0.5 : 0.48))
+            .frame(width: size.width * (size.width > 900 ? 0.52 : 0.5))
             Divider().overlay(Theme.hairline)
-            TimingTowerView(state: state, selected: $selected, wide: size.width > 900, favoriteCode: settings.favoriteDriverCode)
+            VStack(spacing: 6) {
+                if let s = selected { panel(s, maxHeight: size.height * 0.48).padding(.horizontal, 8).padding(.top, 6) }
+                TimingTowerView(state: state, selected: $selected, wide: size.width > 900, favoriteCode: settings.favoriteDriverCode)
+            }
+            .animation(.snappy, value: selected)
         }
         .onAppear { if tab == .timing { tab = .raceControl } }
     }
@@ -138,6 +165,7 @@ struct SessionScreen<Controls: View>: View {
 
     @ViewBuilder private func feed(_ t: Tab) -> some View {
         switch t {
+        case .strategy: StrategyChart(state: state).padding(.vertical, 8)
         case .raceControl: RaceControlList(state: state)
         case .radio: RadioList(state: state)
         case .weather:

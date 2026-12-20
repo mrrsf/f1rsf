@@ -63,6 +63,8 @@ final class ReplayEngine {
     @ObservationIgnored private var radios = TimeSeries<OpenF1.TeamRadio>()
     @ObservationIgnored private var weather = TimeSeries<OpenF1.Weather>()
     @ObservationIgnored private var totalLaps: Int?
+    /// Bumped on every seek so prefetching for an old position stops early.
+    @ObservationIgnored private var generation = 0
 
     init(session: OpenF1.Session) {
         self.session = session
@@ -129,6 +131,9 @@ final class ReplayEngine {
             let w: [OpenF1.Weather] = (try? await OpenF1.sessionWide("weather", session: sk)) ?? []
             weather = TimeSeries(w.compactMap { m in OpenF1.date(m.date).map { ($0, m) } })
             if session.isRace { totalLaps = laps.map(\.lap_number).max() }
+            // Lap timing lets the map place cars while their GPS chunk is still downloading (e.g. after a skip).
+            positions.setLapTable(lapEnds.mapValues { $0.map { e in (start: e.end.timeIntervalSinceReferenceDate - (e.lap.lap_duration ?? 0), dur: e.lap.lap_duration ?? 0) } },
+                                  path: state.circuit.map(TrackPath.init))
 
             // Start a little before the lights for races, or at the start for other sessions.
             if session.isRace, let firstLap = laps.filter({ $0.lap_number == 1 }).compactMap({ OpenF1.date($0.date_start) }).min() {
@@ -175,6 +180,7 @@ final class ReplayEngine {
     }
 
     func seek(to date: Date) {
+        generation += 1
         currentTime = min(max(date, startTime), endTime)
         positions.seek(to: currentTime)
         refresh()
@@ -189,25 +195,28 @@ final class ReplayEngine {
         if let first = starts.min() { seek(to: first) }
     }
 
-    private var chunkLength: TimeInterval { max(60, 25 * speed) }
+    private let chunkLength: TimeInterval = 60
 
+    /// Loads the GPS chunk for the current minute first, then prefetches ahead (more at higher speeds).
     private func ensureChunks(around t: Date) async {
-        let len = chunkLength
-        let idx = Int(t.timeIntervalSince(startTime) / len)
-        for i in [idx, idx + 1] where i >= 0 {
-            let key = Int(Double(i) * len) // chunk start offset in seconds is the key
-            if loadedChunks.contains(key) || loadingChunks.contains(key) { continue }
-            loadingChunks.insert(key)
-            let from = startTime.addingTimeInterval(Double(key))
-            if from > endTime { continue }
+        let gen = generation
+        let idx = Int(t.timeIntervalSince(startTime) / chunkLength)
+        let ahead = min(12, 2 + Int(speed / 4))
+        for i in idx...(idx + ahead) where i >= 0 {
+            if gen != generation { break }
+            if loadedChunks.contains(i) || loadingChunks.contains(i) { continue }
+            let from = startTime.addingTimeInterval(Double(i) * chunkLength)
+            if from > endTime { break }
+            loadingChunks.insert(i)
             do {
-                let pts = try await OpenF1.location(session: session.session_key, from: from, to: from.addingTimeInterval(len + 1))
+                let pts = try await OpenF1.location(session: session.session_key, from: from, to: from.addingTimeInterval(chunkLength + 1))
                 positions.add(pts)
-                loadedChunks.insert(key)
+                loadedChunks.insert(i)
+                state.errorText = nil
             } catch {
                 state.errorText = "Car positions: \(error.localizedDescription)"
             }
-            loadingChunks.remove(key)
+            loadingChunks.remove(i)
         }
         if let d = selectedDriver, let n = Int(d) { await ensureTelemetry(driver: n, around: t) }
     }
@@ -330,8 +339,23 @@ final class ReplayPositions: PositionProvider {
     private var speed: Double = 1
     private var playing = false
     private let lock = NSLock()
+    private var laps: [String: [(start: TimeInterval, dur: Double)]] = [:]
+    private var path: TrackPath?
 
     var isExact: Bool { true }
+
+    func setLapTable(_ table: [String: [(start: TimeInterval, dur: Double)]], path: TrackPath?) {
+        lock.lock(); defer { lock.unlock() }
+        laps = table.mapValues { $0.filter { $0.dur > 0 }.sorted { $0.start < $1.start } }
+        self.path = path
+    }
+
+    /// Where a car should be from lap timing alone (used until its GPS data arrives).
+    private func estimate(_ num: String, _ x: TimeInterval) -> CGPoint? {
+        guard let path, let list = laps[num],
+              let l = list.last(where: { $0.start <= x }), x < l.start + l.dur else { return nil }
+        return path.point(atFraction: (x - l.start) / l.dur)
+    }
 
     init(start: Date) { anchorPlay = start }
 
@@ -370,12 +394,13 @@ final class ReplayPositions: PositionProvider {
         lock.lock(); defer { lock.unlock() }
         let x = date.timeIntervalSinceReferenceDate
         var out: [String: CGPoint] = [:]
-        for (num, s) in series {
+        for num in Set(series.keys).union(laps.keys) {
+            guard let s = series[num] else { if let e = estimate(num, x) { out[num] = e }; continue }
             var lo = 0, hi = s.t.count
             while lo < hi { let m = (lo + hi) / 2; if s.t[m] <= x { lo = m + 1 } else { hi = m } }
             let i = lo - 1
-            guard i >= 0 else { continue }
-            if x - s.t[i] > 10 { continue } // no data near this time (car stopped/retired or gap)
+            // No GPS near this time yet (still downloading, or a gap): fall back to lap timing.
+            guard i >= 0, x - s.t[i] <= 10 else { if let e = estimate(num, x) { out[num] = e }; continue }
             if i + 1 < s.t.count {
                 let f = (x - s.t[i]) / max(0.001, s.t[i + 1] - s.t[i])
                 let a = s.p[i], b = s.p[i + 1]

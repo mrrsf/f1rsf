@@ -114,6 +114,8 @@ struct TowerRow: View {
             badge("OUT LAP", .orange)
         } else if row.knockedOut {
             badge("KO", .gray)
+        } else if isRace, row.position > 1, let i = Format.seconds(row.interval.replacingOccurrences(of: "+", with: "")), i > 0, i < 1.0 {
+            badge("<1s", Theme.green)
         }
     }
 
