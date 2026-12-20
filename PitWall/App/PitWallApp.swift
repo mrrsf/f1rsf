@@ -13,6 +13,10 @@ struct PitWallApp: App {
                 .environment(settings)
                 .environment(season)
                 .environment(live)
+                .overlay(alignment: .top) {
+                    UpdateBanner().animation(.spring(response: 0.4, dampingFraction: 0.8), value: Updater.shared.newVersion)
+                }
+                .onAppear { Updater.shared.check() }
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 .task {
@@ -22,7 +26,7 @@ struct PitWallApp: App {
                 }
         }
         .onChange(of: phase) { _, p in
-            if p == .active { Task { await season.load(force: true) } }
+            if p == .active { Task { await season.load(force: true) }; Updater.shared.check() }
             // Keep the feed while the app is open; drop it in the background to save battery.
             if p == .background, live.isRunning { live.stop() }
         }
