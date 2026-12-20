@@ -105,6 +105,15 @@ struct WatchView: View {
                 Text("Pit Wall doesn't stream race video, because unofficial streams are pirated and unreliable. The live map, timing, team radio and race control in the Live tab are free and pair well with any broadcast. TV rights change: if a link is out of date, F1's own \"Where to watch\" page has the current list.")
             }
             Section {
+                Button("BBC Radio 5 Live") { openURL(BBCCommentary.fiveLive) }
+                Button("BBC 5 Sports Extra") { openURL(BBCCommentary.sportsExtra) }
+                Button("BBC 5 Sports Extra 2") { openURL(BBCCommentary.sportsExtra2) }
+            } header: {
+                Text("Free English commentary")
+            } footer: {
+                Text("Every session of every race, free in the UK. Play it over any picture.")
+            }
+            Section {
                 ForEach(Broadcasters.freeLive.indices, id: \.self) { idx in
                     let item = Broadcasters.freeLive[idx]
                     Button { if let u = URL(string: item.b.url) { openURL(u) } } label: {

@@ -60,6 +60,7 @@ struct LiveTab: View {
             if !live.state.positionsAreExact && settings.f1tvToken == nil {
                 NavigationLink { F1TVLoginView() } label: { Text("Exact positions").font(.caption2.bold()) }
             }
+            BBCCommentaryMenu { Label("Commentary", systemImage: "radio").font(.caption2.bold()) }
             Button("Stop") { live.stop() }.font(.caption2.bold())
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
@@ -100,6 +101,20 @@ struct LiveTab: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Watch a replay").font(.headline)
                                 Text("Any session since 2023, with real car positions on the map").font(.caption).foregroundStyle(Theme.secondaryText)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(Theme.secondaryText)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                BBCCommentaryMenu {
+                    Card {
+                        HStack(spacing: 12) {
+                            Image(systemName: "radio.fill").font(.title2).foregroundStyle(Theme.accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("English commentary").font(.headline)
+                                Text("BBC Radio 5 Live, free, every session").font(.caption).foregroundStyle(Theme.secondaryText)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(Theme.secondaryText)
