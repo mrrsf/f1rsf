@@ -1,0 +1,60 @@
+# Pit Wall: handoff (20 Dec 2026)
+
+Personal F1 iPhone app for Raphael. Native SwiftUI, iOS 17+, built with the iOS 27 SDK (Xcode 27.2) so it runs full screen on the iPhone Duo.
+
+## Where things are
+
+- **Install page:** https://f1rsf.web.app (open in Safari on the iPhone, tap Install).
+- **Code:** public repo https://github.com/mrrsf/f1rsf, branch `main`. It's saved to the "New f1 app" project.
+- **App:** name "Pit Wall", bundle ID `com.rsf.pitwall`, version `1.0.<run number>`.
+- **Build:** `.github/workflows/build-ios.yml` runs on every push to `main` that touches app files, or by hand (Actions > Run workflow). It runs on the `xcode-27` runner label with Xcode 27.2, generates the project with XcodeGen (`project.yml`), archives, then exports ad hoc (`release-testing`) with automatic provisioning through the App Store Connect key, so every registered device is included. After a check step, it uploads the .ipa as a 14-day artifact, copies it to `install/public/PitWall.ipa` and deploys the page with `scripts/install_page.sh` and `firebase deploy` (site `f1rsf` in Firebase project `shir-admin`, see `install/firebase.json` and `install/.firebaserc`).
+- **Secrets:** stored only in the repo's encrypted Actions secrets: `APPLE_TEAM_ID`, `BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_BASE64`, `FIREBASE_SERVICE_ACCOUNT`. They were set with `gh secret set` on the Pi 400 from `~/shir-private/signing` (the same material Shir uses), so the files never left the Pi. The workflow only runs when the actor is the repo owner.
+- **Pipeline origin:** copied from Shir's `shir-swift-ios.yml` (repo mrrsf/shir).
+
+## Fixes along the way
+
+1. First build: a CGFloat/Double type error in `TrackMapView.swift` (MapFit). Fixed.
+2. "Unable to install": the manifest pointed at `ipa/PitWall.ipa` in the `shir-admin` Firebase Storage bucket, which answers 403 (its rules only allow Shir's file). Fixed by serving the .ipa from Firebase Hosting (`https://f1rsf.web.app/PitWall.ipa`). Verified: it downloads, and the ad hoc profile covers 6 devices, including both of Shir's. Raphael hasn't confirmed an install yet.
+
+## Features
+
+- **Live tab:** official F1 live timing over SignalR (`wss://livetiming.formula1.com/signalrcore`, JSON hub protocol, topics in `LiveTimingClient.freeTopics`). It starts automatically when a calendar session is live, or with "Connect to live timing now".
+  - **Track map:** circuit outline plus car dots and labels. A favourite driver gets a halo, tap a car to select it. Shows "GPS" or "ESTIMATED".
+  - **Timing tower:** interval, gap, last or best lap and pits (from a column menu), tyre and age, PIT/OUT badges, mini-sectors on wide screens.
+  - **Feeds and extras:** race control, playable team radio, weather, a driver panel, an SC/VSC/red-flag banner and haptic, and a lap counter or session clock.
+- **Replays:** any session from 2023 with exact positions from OpenF1, at 1 to 60×, with a scrub bar, ±30 s, jump to lap, and the selected driver's telemetry gauges.
+- **Lap compare:** two drivers' fastest laps (speed, throttle, brake, gear against distance), with sector deltas.
+- **Home:** live or next-session countdown hero, favourite driver card, last race podium, top 5, quick links.
+- **Calendar:** local times, countdowns, sprint tags. Each weekend page has an Open-Meteo forecast (within 14 days), results (race, sprint, qualifying), a MapKit circuit map, and a "Replay this race" link.
+- **Standings, results, drivers, teams:** driver and team standings with a title-fight chart (race points only), and driver and team pages with stats, charts and race-by-race results.
+- **Watch:** official broadcaster links by country, F1 TV and YouTube highlights. No streams are built in, because free ones are pirated (Raphael asked for free streams; he was told this).
+- **Settings:** country, favourite team and driver, notifications (lead time, practice sessions, result alerts), spoiler-free mode, °F, optional F1 TV sign-in, run setup again.
+- **Onboarding:** welcome, then country, favourite team, favourite driver and alerts. Raphael asked for these questions in-app.
+- **Notifications:** local session reminders (at most 50 pending), and a background refresh (`com.rsf.pitwall.refresh`) that posts the race winner once.
+
+## Data and its limits
+
+- **Live car positions (`Position.z`) and car telemetry (`CarData.z`)** have needed an F1 TV subscription token since late 2025. Without one, `EstimatedPositions` places cars by completed mini-sectors and the last lap time, assuming segments are evenly spaced and that the circuit outline starts at the finish line. With a token (F1 TV login in a WKWebView reads the `login-session` cookie, or paste it; stored in the Keychain), `BufferedPositions` interpolates real GPS. The token lasts about a week.
+- **OpenF1** (`api.openf1.org/v1`) is used for history only, because real-time is paid. The app throttles it to 0.4 s per request and retries on 429. Comparison filters are percent-encoded (`date%3E=`), which works (checked).
+- **Circuit outline:** one real lap of OpenF1 location data (cached on disk by circuit key), with corners and rotation from MultiViewer (`api.multiviewer.app/api/v1/circuits/{key}/{year}`) when it's reachable.
+- **Jolpica** (`api.jolpi.ca/ergast/f1`) for the calendar, results and standings. When the current season has ended, the app also tries next year's calendar.
+- **Checked from the Pi on 20 Dec:** live timing negotiate 200, OpenF1 filtered location OK, MultiViewer 200, Jolpica OK.
+
+## Not tested yet
+
+- Running on a real iPhone or the Duo (no simulator was available here).
+- Live timing during a real session: the next one is the 2027 season. Replays are the best test until then.
+- The estimated map's accuracy, the F1 TV login flow, and background refresh.
+
+## Code map
+
+- `PitWall/App/PitWallApp.swift`: entry point, tabs (Home, Live, Calendar, Standings, More), onboarding gate.
+- `PitWall/Core`: `HTTP` (cache, throttle), `Jolpica`, `OpenF1`, `JSONValue` (live-feed deep merge), `AppSettings`, `SeasonStore`, `Notifications`, `Theme`.
+- `PitWall/Live`: `SignalRClient` (LiveTimingClient), `LiveTimingStore` (parser and position providers), `SessionState`, `SessionModels`, `CircuitLoader`, `TrackMapView`, `TimingTowerView`, `SessionPanels`, `SessionScreen` (switches layout at 600 pt and 900 pt), `LiveTab`.
+- `PitWall/Replay`: `ReplayEngine` (time series, chunked location loading), `ReplayViews`.
+- `PitWall/Features`: Home, Schedule, Standings, Results, Drivers, Telemetry, Watch, Settings (plus the F1 TV login), Onboarding.
+- **Assets:** `Assets.xcassets` (generated icon), `install/` (Firebase config), `scripts/install_page.sh`.
+
+## Ideas not done
+
+Live Activities and widgets (each extension needs its own provisioning), sprint points in the title chart, smarter mini-sector spacing for the estimated map, and an iPad sidebar layout.
