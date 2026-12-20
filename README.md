@@ -40,7 +40,7 @@ Pushes to `main` build automatically on GitHub Actions (`.github/workflows/build
 
 1. generates the Xcode project with XcodeGen (`project.yml`),
 2. archives with Xcode 27.2 and signs ad hoc with automatic provisioning (App Store Connect API key), so every registered iPhone is included,
-3. uploads the .ipa to Firebase Storage and publishes the install page to Firebase Hosting (`f1rsf.web.app`).
+3. publishes the .ipa and the install page to Firebase Hosting (`f1rsf.web.app`).
 
 You can also run it by hand from the Actions tab (Run workflow). The signed .ipa is kept as a build artifact for 14 days, if you'd rather sideload it with your own tools.
 

@@ -107,8 +107,9 @@ jobs:
         run: |
           echo "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/fsa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/fsa.json"
-          IPA_FILE="$(ls "$RUNNER_TEMP"/out/*.ipa | head -1)"
-          export IPA_URL="$(bash scripts/upload_ipa.sh "$IPA_FILE" "$BUILD")"
+          # The app is small, so it's served by Firebase Hosting next to the page.
+          mkdir -p install/public && cp "$(ls "$RUNNER_TEMP"/out/*.ipa | head -1)" install/public/PitWall.ipa
+          export IPA_URL="https://f1rsf.web.app/PitWall.ipa?v=$BUILD"
           export NOTES="$(git log -1 --pretty=%s)"
           bash scripts/install_page.sh "$VER" "$BUILD"
           cd install && npx --yes firebase-tools@latest deploy --only hosting --non-interactive
