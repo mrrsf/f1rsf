@@ -115,6 +115,34 @@ jobs:
           cd install && npx --yes firebase-tools@latest deploy --only hosting --non-interactive
           echo "Install link: https://f1rsf.web.app (Pit Wall $VER)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Upload to TestFlight (internal testers only)
+        # Needs the "Pit Wall" app record in App Store Connect (bundle ID com.rsf.pitwall). Doesn't block the install page.
+        continue-on-error: true
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          # Same archive, re-signed for App Store Connect and uploaded. testFlightInternalTestingOnly means
+          # the build can never be given to external testers or sent for review.
+          cat > "$RUNNER_TEMP/TF.plist" <<PL
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>testFlightInternalTestingOnly</key><true/>
+          <key>manageAppVersionAndBuildNumber</key><false/>
+          <key>teamID</key><string>$TEAM</string>
+          <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PL
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/PitWall.xcarchive" -exportPath "$RUNNER_TEMP/tf" \
+            -exportOptionsPlist "$RUNNER_TEMP/TF.plist" -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "TestFlight: Pit Wall $VER ($BUILD) uploaded; appears in TestFlight after Apple processes it (5-30 min)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Clean up keychain
         if: always()
         run: |
