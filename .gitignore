@@ -1,0 +1,9 @@
+*.xcodeproj/
+build/
+DerivedData/
+*.ipa
+*.p8
+*.p12
+*.mobileprovision
+install/public/
+.DS_Store

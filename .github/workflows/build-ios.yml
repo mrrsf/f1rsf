@@ -1,0 +1,121 @@
+name: Build Pit Wall (iOS)
+
+# Builds the app with Xcode, signs it ad hoc for the iPhones registered in the Apple developer account,
+# and publishes the install page at https://f1rsf.web.app.
+# Secrets (Settings > Secrets and variables > Actions), never in the repo:
+#   APPLE_TEAM_ID, BUILD_CERTIFICATE_BASE64, P12_PASSWORD, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_BASE64, FIREBASE_SERVICE_ACCOUNT
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["PitWall/**", "Assets.xcassets/**", "project.yml", ".github/workflows/build-ios.yml", "scripts/**", "install/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pitwall-install-page
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Only the owner's own runs get the signing secrets (forks and other people's PRs can't trigger this).
+    if: github.repository_owner == github.actor
+    runs-on: xcode-27          # iOS 27 SDK: full screen on the iPhone Duo
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "27.2"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Load signing certificate and App Store Connect key
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"; KP="$(uuidgen)"
+          echo "$BUILD_CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KP" "$KC" >/dev/null
+          security list-keychain -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          mkdir -p "$RUNNER_TEMP/keys"
+          echo "$ASC_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+
+      - name: Build and sign (ad hoc)
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          BUILD="$(date -u +%Y%m%d%H%M)"
+          echo "VER=$VER" >> "$GITHUB_ENV"; echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          xcodegen generate --spec project.yml
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+                -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          set -o pipefail
+          xcodebuild archive -project PitWall.xcodeproj -scheme PitWall -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/PitWall.xcarchive" "${AUTH[@]}" \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic COMPILER_INDEX_STORE_ENABLE=NO \
+            MARKETING_VERSION="$VER" CURRENT_PROJECT_VERSION="$BUILD" DEBUG_INFORMATION_FORMAT=dwarf \
+            2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: .*deprecated|BUILD|ARCHIVE" || true
+          test -d "$RUNNER_TEMP/PitWall.xcarchive" || { grep -E "error:" -A3 "$RUNNER_TEMP/build.log" | head -100; exit 1; }
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PL
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>release-testing</string>
+          <key>teamID</key><string>$TEAM</string>
+          <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PL
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/PitWall.xcarchive" -exportPath "$RUNNER_TEMP/out" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" "${AUTH[@]}"
+          ls -la "$RUNNER_TEMP/out"
+
+      - name: Check the app before publishing
+        run: |
+          mkdir "$RUNNER_TEMP/check" && cd "$RUNNER_TEMP/check" && unzip -q "$RUNNER_TEMP"/out/*.ipa && cd Payload/*.app
+          get() { /usr/libexec/PlistBuddy -c "Print :$1" Info.plist; }
+          [ "$(get CFBundleIdentifier)" = "com.rsf.pitwall" ]
+          [ "$(get CFBundleShortVersionString)" = "$VER" ]
+          get DTSDKName | grep -q "iphoneos27"
+          codesign --verify --deep --strict .
+          echo "All checks passed for Pit Wall $VER"
+
+      - name: Keep the signed .ipa as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PitWall-${{ env.VER }}
+          path: ${{ runner.temp }}/out/*.ipa
+          retention-days: 14
+
+      - name: Publish install page
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          echo "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/fsa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/fsa.json"
+          IPA_FILE="$(ls "$RUNNER_TEMP"/out/*.ipa | head -1)"
+          export IPA_URL="$(bash scripts/upload_ipa.sh "$IPA_FILE" "$BUILD")"
+          export NOTES="$(git log -1 --pretty=%s)"
+          bash scripts/install_page.sh "$VER" "$BUILD"
+          cd install && npx --yes firebase-tools@latest deploy --only hosting --non-interactive
+          echo "Install link: https://f1rsf.web.app (Pit Wall $VER)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/keys" "$RUNNER_TEMP/fsa.json"

@@ -1,0 +1,59 @@
+import SwiftUI
+
+@main
+struct PitWallApp: App {
+    @State private var settings = AppSettings.shared
+    @State private var season = SeasonStore()
+    @State private var live = LiveTimingStore()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(settings)
+                .environment(season)
+                .environment(live)
+                .preferredColorScheme(.dark)
+                .tint(Theme.accent)
+                .task {
+                    await season.load()
+                    await Notifications.reschedule(races: season.races, settings: settings)
+                    Notifications.scheduleBackgroundRefresh()
+                }
+        }
+        .onChange(of: phase) { _, p in
+            if p == .active { Task { await season.load(force: true) } }
+            // Keep the feed while the app is open; drop it in the background to save battery.
+            if p == .background, live.isRunning { live.stop() }
+        }
+        .backgroundTask(.appRefresh(Notifications.refreshTaskId)) {
+            await Notifications.backgroundCheck()
+        }
+    }
+}
+
+enum RootTab: Hashable { case home, live, calendar, standings, more }
+
+struct RootView: View {
+    @Environment(AppSettings.self) private var settings
+    @State private var tab: RootTab = .home
+
+    var body: some View {
+        if !settings.onboarded {
+            OnboardingView()
+        } else {
+            TabView(selection: $tab) {
+                HomeView(tab: $tab)
+                    .tabItem { Label("Home", systemImage: "house.fill") }.tag(RootTab.home)
+                LiveTab()
+                    .tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }.tag(RootTab.live)
+                ScheduleView()
+                    .tabItem { Label("Calendar", systemImage: "calendar") }.tag(RootTab.calendar)
+                StandingsView()
+                    .tabItem { Label("Standings", systemImage: "trophy.fill") }.tag(RootTab.standings)
+                MoreView()
+                    .tabItem { Label("More", systemImage: "ellipsis.circle.fill") }.tag(RootTab.more)
+            }
+        }
+    }
+}
