@@ -131,10 +131,12 @@ struct MapFit {
             let x = p.x - ccx, y = p.y - ccy
             return CGPoint(x: x * c - y * s, y: x * s + y * c)
         }
-        minX = rotated.map(\.x).min() ?? 0
-        minY = rotated.map(\.y).min() ?? 0
-        let w = (rotated.map(\.x).max() ?? 1) - minX
-        let h = (rotated.map(\.y).max() ?? 1) - minY
+        let xsR: [Double] = rotated.map { Double($0.x) }
+        let ysR: [Double] = rotated.map { Double($0.y) }
+        minX = xsR.min() ?? 0
+        minY = ysR.min() ?? 0
+        let w: Double = (xsR.max() ?? 1) - minX
+        let h: Double = (ysR.max() ?? 1) - minY
         let pad: Double = 26
         scale = min((size.width - pad * 2) / max(w, 1), (size.height - pad * 2) / max(h, 1))
         offX = (size.width - w * scale) / 2
