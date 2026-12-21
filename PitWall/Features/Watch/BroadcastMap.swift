@@ -6,10 +6,7 @@ struct BroadcastMap: View {
     @ObservedObject var clock: VideoClock
     let feed: String
     @State private var adjustment = 0.0
-    private var baseOffset: Double {
-        // The known RacingLap offset belongs to its recording, not longer archive broadcasts.
-        feed.contains("·") ? 0 : row.initialOffset
-    }
+    private var baseOffset: Double { row.initialOffset(for: feed) }
     private var syncKey: String { "pitwall.sync." + row.id + "." + feed }
     @Environment(LiveTimingStore.self) private var live
     @Environment(AppSettings.self) private var settings

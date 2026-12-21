@@ -28,9 +28,26 @@ extension VideoClock {
         reset()
         replaySource = url
         resumeAt = position
-        native = AVPlayer()
+        let player = AVPlayer()
+        native = player
         tick.buffering = true
         videoStage = "Preparing replay…"
+        if RacingLap.japanMP4.contains(url.absoluteString) {
+            AppLog.add("video", "Starting native Suzuka MP4 on \(url.host ?? "archive")")
+            videoStage = "Starting Sky Sports…"
+            installReplay(url, on: player)
+        }
+    }
+
+
+    private func installReplay(_ url: URL, on player: AVPlayer) {
+        let item = AVPlayerItem(url: url)
+        item.preferredForwardBufferDuration = 10
+        player.replaceCurrentItem(with: item)
+        if resumeAt > 0 && resumeAt.isFinite {
+            player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600), completionHandler: { _ in })
+        }
+        player.play()
     }
 
     func observeReplay(_ player: AVPlayer) async -> Bool {
@@ -60,13 +77,7 @@ extension VideoClock {
             }
             guard native === player, !Task.isCancelled else { buffer.stop(); return true }
             videoStage = "Starting video…"
-            let item = AVPlayerItem(url: url)
-            item.preferredForwardBufferDuration = 10
-            player.replaceCurrentItem(with: item)
-            if resumeAt > 0 && resumeAt.isFinite {
-                player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600), completionHandler: { _ in })
-            }
-            player.play()
+            installReplay(url, on: player)
         }
         var stalled = 0
         var began = false

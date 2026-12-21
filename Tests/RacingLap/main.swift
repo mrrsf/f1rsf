@@ -83,7 +83,15 @@ for url in bad {
 print("Archive, China feed choices, merge and host validation passed:", free.count, "sessions")
 let suzuka = free.first { $0.weekend == "Japanese Grand Prix" && $0.type == "race" }!
 precondition(suzuka.matchesTiming(name: "Race", start: RacingLap.time("2026-03-29T05:00:00Z")))
-precondition(suzuka.english().first?.players.first?.host == "vidsonic.net")
+precondition(suzuka.english().first?.players.map(\.absoluteString) == RacingLap.japanMP4)
+precondition(suzuka.english().last?.players.first?.host == "vidsonic.net")
+precondition(suzuka.english().count == 2 && RacingLap.japanMP4.count == 3)
+for link in RacingLap.japanMP4 {
+    for badLink in [link + "?other=1", link.replacingOccurrences(of: "archive.org", with: "archive.org.invalid"), link.replacingOccurrences(of: "2026.mp4", with: "other.mp4")] {
+        let badFeed = try decoder.decode(RacingLap.Feed.self, from: JSONEncoder().encode(["name":"Unknown", "embed":badLink]))
+        precondition(badFeed.players.isEmpty)
+    }
+}
 let unrelated = try decoder.decode(RacingLap.Feed.self, from: JSONEncoder().encode(["name":"Unknown", "embed":"https://vidsonic.net/e/unrelated"]))
 precondition(unrelated.players.isEmpty)
 
@@ -95,3 +103,7 @@ for invalid in ["http://\(mediaHost)/test.m3u8","https://\(mediaHost).invalid/te
     precondition(RacingLap.suzukaPlaylist(invalid) == nil)
 }
 print("Native playlist validation passed")
+precondition(suzuka.initialOffset(for: suzuka.english()[0].name) == 840)
+precondition(suzuka.initialOffset(for: suzuka.english()[1].name) == 0)
+precondition(china.initialOffset(for: suzuka.english()[0].name) == 0)
+print("Suzuka native MP4, backup and lap sync passed")

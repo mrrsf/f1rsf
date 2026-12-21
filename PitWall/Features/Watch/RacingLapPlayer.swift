@@ -29,6 +29,17 @@ struct RacingLapPlayer: View {
     @State private var showSafari = false
     @Environment(\.openURL) private var openURL
 
+    private var directReplay: URL? {
+        guard players.indices.contains(backup), RacingLap.japanMP4.contains(players[backup].absoluteString) else { return nil }
+        return players[backup]
+    }
+
+    private func nextMirror() {
+        if clock.tick.time > 0 { resumeTime = clock.tick.time }
+        backup = (backup + 1) % players.count
+        reset()
+    }
+
     private var browserURL: URL? {
         guard players.indices.contains(backup), players[backup].host == "vidsonic.net" else { return nil }
         return players[backup]
@@ -77,7 +88,10 @@ struct RacingLapPlayer: View {
                     }
                 }
                 if players.count > 1 {
-                    Button("Switch server") { backup = (backup + 1) % players.count; reset() }
+                    Button("Switch server") {
+                        if directReplay != nil { nextMirror() }
+                        else { backup = (backup + 1) % players.count; reset() }
+                    }
                 }
                 if browserURL != nil {
                     Button(webOnly ? "Retry native video" : "Use embedded player") {
@@ -89,7 +103,10 @@ struct RacingLapPlayer: View {
                     Button("Browser options") { useBrowser() }
                 }
                 Button("Reload video") {
-                    if browserURL != nil { resumeTime = clock.tick.time; nativeRetried = false }
+                    if directReplay != nil {
+                        if clock.tick.time > 0 { resumeTime = clock.tick.time }
+                        backup = 0
+                    } else if browserURL != nil { resumeTime = clock.tick.time; nativeRetried = false }
                     tried = []
                     reset()
                 }
@@ -210,7 +227,15 @@ struct RacingLapPlayer: View {
                         let ok = await clock.observeReplay(player)
                         guard !Task.isCancelled, clock.native === player, !ok else { return }
                         if clock.tick.time > 0 { resumeTime = clock.tick.time }
-                        if let reason = clock.startupFailure {
+                        if directReplay != nil {
+                            if backup + 1 < players.count {
+                                AppLog.add("video", "Switching Suzuka mirror at \(Int(resumeTime))s")
+                                nextMirror()
+                            } else {
+                                clock.reset()
+                                failed = true
+                            }
+                        } else if let reason = clock.startupFailure {
                             failureTitle = reason
                             clock.reset()
                             failed = true
@@ -231,14 +256,18 @@ struct RacingLapPlayer: View {
                     VStack(spacing: 8) {
                         ProgressView()
                         Text(clock.videoStage).font(.caption)
-                        if player.currentItem == nil {
+                        if player.currentItem == nil || directReplay != nil {
                             StartupElapsed().id(clock.videoStage)
                         }
-                        Button("Use embedded player") {
-                            resumeTime = clock.tick.time
-                            webOnly = true
-                            reset()
-                        }.font(.caption)
+                        if directReplay != nil {
+                            Button("Switch server") { nextMirror() }.font(.caption)
+                        } else {
+                            Button("Use embedded player") {
+                                resumeTime = clock.tick.time
+                                webOnly = true
+                                reset()
+                            }.font(.caption)
+                        }
                     }
                 }
                 else if !clock.tick.running {
@@ -246,6 +275,22 @@ struct RacingLapPlayer: View {
                         Image(systemName: "play.circle.fill").font(.system(size: 48))
                             .background(.black.opacity(0.45), in: Circle())
                     }.accessibilityLabel("Play video")
+                }
+            } else if let direct = directReplay {
+                if failed {
+                    VStack(spacing: 10) {
+                        Text("Sky Sports replay interrupted").font(.headline)
+                        Button(resumeTime > 0 ? "Resume" : "Try again") { backup = 0; reset() }
+                        if let other = feeds.indices.first(where: { $0 != index }) {
+                            Button("Try \(feeds[other].name) from start") { choose(other) }.font(.footnote)
+                        }
+                    }
+                } else {
+                    ProgressView().task(id: attempt) {
+                        guard !Task.isCancelled, directReplay == direct, clock.native == nil else { return }
+                        loading = false
+                        clock.startReplay(direct, at: resumeTime)
+                    }
                 }
             } else if let url = browserURL, browserRequired || failed {
                 ScrollView {

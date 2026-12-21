@@ -4,6 +4,13 @@ import FoundationNetworking
 #endif
 
 struct RacingLap: Decodable {
+    // These three locations serve the identical recording and share a timeline.
+    static let japanMP4 = [
+        "https://ia802808.us.archive.org/5/items/japanese-grand-prix-2026/Japanese%20GP%202026.mp4",
+        "https://ia902808.us.archive.org/5/items/japanese-grand-prix-2026/Japanese%20GP%202026.mp4",
+        "https://archive.org/download/japanese-grand-prix-2026/Japanese%20GP%202026.mp4"
+    ]
+
     static func suzukaPlaylist(_ value: String) -> URL? {
         guard value.utf8.count <= 8192, let url = URL(string: value),
               url.scheme == "https", url.host == "fr-cdn-0-vs.zfs-bucket.online",
@@ -24,6 +31,7 @@ struct RacingLap: Decodable {
                 guard let url = URL(string: value), url.scheme == "https",
                       url.user == nil, url.password == nil,
                       url.port == nil else { return nil }
+                if RacingLap.japanMP4.contains(value) { return url }
                 switch url.host {
                 case "weellz.live": return url
                 case "vidsonic.net":
@@ -117,6 +125,16 @@ extension RacingLap.Session {
 extension RacingLap.Session {
     // Approximate the pre-roll from the observed 58:07 / lap 35 reference for this race only.
     var initialOffset: Double { id == "Obqa2gX7YQB" ? -138 : 0 }
+
+    func initialOffset(for feed: String) -> Double {
+        if feed == "Sky Sports · 480p", (channels ?? feeds ?? []).contains(where: {
+            $0.name == feed && $0.embed == RacingLap.japanMP4.first
+        }), let origin = timestamp, let lapTwo = RacingLap.time("2026-03-29T05:15:38Z") {
+            // Sky's lap 2 graphic appears about 98 seconds into this recording.
+            return lapTwo.timeIntervalSince(origin) - 98
+        }
+        return feed.contains("·") ? 0 : initialOffset
+    }
 
     func mapTime(video: Double, offset: Double, start: Date, end: Date) -> Date {
         min(end, max(start, (timestamp ?? start).addingTimeInterval(video + offset)))
