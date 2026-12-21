@@ -86,3 +86,12 @@ precondition(suzuka.matchesTiming(name: "Race", start: RacingLap.time("2026-03-2
 precondition(suzuka.english().first?.players.first?.host == "vidsonic.net")
 let unrelated = try decoder.decode(RacingLap.Feed.self, from: JSONEncoder().encode(["name":"Unknown", "embed":"https://vidsonic.net/e/unrelated"]))
 precondition(unrelated.players.isEmpty)
+
+let mediaHost = "fr-cdn-0-vs.zfs-bucket.online"
+precondition(RacingLap.suzukaPlaylist("https://\(mediaHost)/test.m3u8?example=1") != nil)
+for invalid in ["http://\(mediaHost)/test.m3u8","https://\(mediaHost).invalid/test.m3u8",
+                "https://\(mediaHost)/file.html","https://other@\(mediaHost)/test.m3u8",
+                "https://\(mediaHost):8443/test.m3u8","https://\(mediaHost)/test.m3u8#fragment"] {
+    precondition(RacingLap.suzukaPlaylist(invalid) == nil)
+}
+print("Native playlist validation passed")

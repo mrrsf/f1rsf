@@ -22,6 +22,9 @@ struct RacingLapPlayer: View {
     @State private var loading = true
     @State private var failed = false
     @State private var browserRequired = false
+    @State private var webOnly = false
+    @State private var resumeTime = 0.0
+    @State private var nativeRetried = false
     @State private var showSafari = false
     @Environment(\.openURL) private var openURL
 
@@ -76,9 +79,19 @@ struct RacingLapPlayer: View {
                     Button("Switch server") { backup = (backup + 1) % players.count; reset() }
                 }
                 if browserURL != nil {
+                    Button(webOnly ? "Retry native video" : "Use embedded player") {
+                        resumeTime = clock.tick.time
+                        nativeRetried = false
+                        webOnly.toggle()
+                        reset()
+                    }
                     Button("Browser options") { useBrowser() }
                 }
-                Button("Reload video") { tried = []; reset() }
+                Button("Reload video") {
+                    if browserURL != nil { resumeTime = clock.tick.time; nativeRetried = false }
+                    tried = []
+                    reset()
+                }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 38, height: 44) }
                 .accessibilityLabel("Feed")
         }
@@ -183,28 +196,65 @@ struct RacingLapPlayer: View {
                 ReplayBrowser(url: url, presented: $showSafari).ignoresSafeArea()
             }
         }
+        .onDisappear { clock.native?.pause() }
         .onAppear { if forceMap { showMap = true } }
     }
 
     private var picture: some View {
         ZStack {
             Color.black
-            if let url = browserURL, browserRequired || failed {
+            if let player = clock.native {
+                ReplaySurface(player: player, clock: clock)
+                    .task(id: ObjectIdentifier(player)) {
+                        let ok = await clock.observeReplay(player)
+                        guard !Task.isCancelled, clock.native === player, !ok else { return }
+                        if clock.tick.time > 0 { resumeTime = clock.tick.time }
+                        if !nativeRetried {
+                            nativeRetried = true
+                            AppLog.add("video", "Refreshing native replay at \(Int(resumeTime))s")
+                            reset()
+                        } else if resumeTime > 0 {
+                            clock.reset()
+                            failed = true
+                        } else {
+                            AppLog.add("video", "Falling back to embedded player")
+                            webOnly = true
+                            reset()
+                        }
+                    }
+                if clock.tick.buffering { ProgressView().allowsHitTesting(false) }
+                else if !clock.tick.running {
+                    Button { clock.send("play") } label: {
+                        Image(systemName: "play.circle.fill").font(.system(size: 48))
+                            .background(.black.opacity(0.45), in: Circle())
+                    }.accessibilityLabel("Play video")
+                }
+            } else if let url = browserURL, browserRequired || failed {
                 ScrollView {
                     VStack(spacing: 10) {
-                        Text("Watch in Safari").font(.headline)
-                        Text("This feed needs a browser. Ads may appear and map sync will pause.")
+                        Text(browserRequired ? "Watch in Safari" : "Replay interrupted").font(.headline)
+                        Text("Safari may show ads and will pause map sync.")
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Open in Safari") { showSafari = true }.buttonStyle(.borderedProminent).tint(.blue)
                         Button("Open in default browser") { openURL(url) }.font(.footnote)
-                        Button("Retry in player") { reset() }.font(.footnote)
+                        Button(resumeTime > 0 ? "Resume in player" : "Retry in player") {
+                            nativeRetried = false
+                            webOnly = false
+                            reset()
+                        }.font(.footnote)
                     }.padding(12).frame(maxWidth: .infinity)
                 }
             } else if players.indices.contains(backup), !failed {
                 let token = attempt
                 let tapToStart = ["ok.ru", "vidsonic.net"].contains(players[backup].host ?? "")
                 let external = players[backup].host != "weellz.live"
-                LapFrame(url: players[backup], clock: clock, blocked: {
+                LapFrame(url: players[backup], clock: clock, onPlaylist: { url in
+                    guard token == attempt, browserURL != nil, !webOnly, !failed,
+                          clock.native == nil, clock.tick.time < 1 else { return }
+                    attempt += 1
+                    loading = false
+                    clock.startReplay(url, at: resumeTime)
+                }, blocked: {
                     guard token == attempt, browserURL != nil else { return }
                     useBrowser()
                 }) { success in
@@ -215,7 +265,10 @@ struct RacingLapPlayer: View {
                 .id(token)
                 .task(id: token) {
                     do { try await Task.sleep(for: .seconds(tapToStart ? 90 : 25)) } catch { return }
-                    if loading && attempt == token { advance() }
+                    if loading && attempt == token {
+                        AppLog.add("video", "Embed timed out")
+                        advance()
+                    }
                 }
                 if loading && tapToStart {
                     VStack { Spacer(); Text("Tap the video to start").font(.caption.bold())
@@ -250,6 +303,9 @@ struct RacingLapPlayer: View {
     private func choose(_ i: Int) {
         guard feeds.indices.contains(i) else { return }
         selection = i
+        resumeTime = 0
+        nativeRetried = false
+        webOnly = false
         tried = []
         backup = 0
         reset()
@@ -304,11 +360,13 @@ private struct ReplayBrowser: UIViewControllerRepresentable {
 private struct LapFrame: UIViewRepresentable {
     let url: URL
     let clock: VideoClock
+    let onPlaylist: (URL) -> Void
     let blocked: () -> Void
     let result: (Bool) -> Void
 
-    func makeCoordinator() -> Delegate { Delegate(result, clock, url.host ?? "", blocked) }
+    func makeCoordinator() -> Delegate { Delegate(result, clock, url.host ?? "", blocked, onPlaylist) }
     func makeUIView(context: Context) -> WKWebView {
+        AppLog.add("video", "Opening \(url.host ?? "unknown")")
         let config = WKWebViewConfiguration()
         if url.host == "vidsonic.net" {
             config.defaultWebpagePreferences.preferredContentMode = .desktop
@@ -504,23 +562,32 @@ private struct LapFrame: UIViewRepresentable {
         private var started = false
         private let host: String
         private let blocked: () -> Void
-        init(_ result: @escaping (Bool) -> Void, _ clock: VideoClock, _ host: String, _ blocked: @escaping () -> Void) {
+        private let onPlaylist: (URL) -> Void
+        init(_ result: @escaping (Bool) -> Void, _ clock: VideoClock, _ host: String, _ blocked: @escaping () -> Void, _ onPlaylist: @escaping (URL) -> Void) {
+            self.onPlaylist = onPlaylist
             self.blocked = blocked
             self.result = result; self.clock = clock; self.host = host
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.securityOrigin.host == host,
                   let web = message.webView, web.navigationDelegate === self else { return }
+            guard clock.native == nil else { return }
+            if host == "vidsonic.net", let payload = message.body as? [String: String],
+               let value = payload["playlist"], let candidate = RacingLap.suzukaPlaylist(value) {
+                onPlaylist(candidate)
+                return
+            }
             if host == "vidsonic.net", message.body as? String == "browserRequired" {
+                AppLog.add("video", "Browser restriction detected")
                 blocked()
                 return
             }
             guard let a = message.body as? [NSNumber], a.count == 6,
                   (0...604800).contains(a[0].doubleValue), (0...604800).contains(a[1].doubleValue) else { return }
-            if a[5].boolValue { result(false); return }
+            if a[5].boolValue { AppLog.add("video", "Embed media failure"); result(false); return }
             clock.frame = message.frameInfo
             clock.web = web
-            if !clock.ready { clock.ready = true }
+            if !clock.ready { AppLog.add("video", "Embed clock connected"); clock.ready = true }
             result(true)
             clock.tick = .init(time: a[0].doubleValue, duration: a[1].doubleValue, running: a[2].boolValue, buffering: a[3].boolValue, muted: a[4].boolValue)
         }

@@ -97,3 +97,19 @@ Third-party availability, in-video ads and playback on the device can vary.
 Fullscreen defaults to Fit. Fill crops a 16:9 picture to the viewport.
 The gear uses provider controls for quality and reports decoded video height
 when available. Some providers expose bitrates or a single automatic option.
+
+### Suzuka native HLS handoff
+
+The direct player page returns HTML. For this single replay, the isolated
+player supplies a session-scoped HTTPS playlist. Check the exact host and
+media extension before handing it to AVPlayer. The web view is removed when
+the native surface takes over. Do not store playlist URLs or tokens in logs.
+The session uses AVPlayerLayer, the existing SwiftUI transport, and AVPlayer
+time for the map. Caption assistance samples decoded frames on device when
+enabled. Reacquire the playlist once on failure or a sustained stall, retain
+the last position for this session, and offer embedded playback separately.
+
+An independent probe identified AVC 1280x720 and AAC. Of 2226 segments, the
+first and midpoint were sampled successfully on retry. Earlier timeouts
+showed that host availability is intermittent. The listing's 1080p label
+does not describe the observed playlist. No iPhone playback test was run.

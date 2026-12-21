@@ -223,14 +223,14 @@ extension BroadcastMap {
         var lastVideo = -1.0
         while !Task.isCancelled {
             do { try await Task.sleep(for: .milliseconds(1800)) } catch { return }
-            guard phase == .active, clock.tick.running, let web = clock.web, let state = timing else { continue }
+            guard phase == .active, clock.tick.running, let state = timing else { continue }
             let video = clock.tick.time
             if !row.isLive && (video < lastVideo || video-lastVideo > 6) {
                 captionDriver = nil
                 align = CueAlignment()
             }
             lastVideo = video
-            let cue = await CaptionReader.read(web)
+            let cue = await CaptionReader.read(clock)
             guard !Task.isCancelled, abs(clock.tick.time-video) < 5 else { continue }
             if let cue, !cue.caption.isEmpty || cue.remaining != nil || cue.lap != nil {
                 empty = 0

@@ -1,7 +1,8 @@
 import SwiftUI
 import WebKit
+import AVKit
 
-/// Transport state only. No stream URLs, account data or provider cookies cross this bridge.
+/// Session-scoped media state. No URLs or credentials are written to diagnostics.
 @MainActor final class VideoClock: ObservableObject {
     struct Tick: Equatable {
         var time = 0.0
@@ -10,6 +11,9 @@ import WebKit
         var buffering = false
         var muted = false
     }
+    @Published var native: AVPlayer?
+    var pip: AVPictureInPictureController?
+    var output: AVPlayerItemVideoOutput?
     @Published var tick = Tick()
     @Published var ready = false
     @Published var scrubbing = false
@@ -20,6 +24,13 @@ import WebKit
     private var generation = 0
 
     func quality(_ choice: String = "") {
+        if let player = native {
+            let height = player.currentItem?.presentationSize.height ?? 0
+            resolution = height.isFinite ? Int(min(16384, max(0, height))) : 0
+            levels = []
+            qualityOpen = true
+            return
+        }
         guard let web, let frame else { return }
         let token = generation
         web.callAsyncJavaScript("return await window.__pitQuality(choice)",
@@ -36,6 +47,11 @@ import WebKit
     var frame: WKFrameInfo?
 
     func reset() {
+        native?.pause()
+        native?.replaceCurrentItem(with: nil)
+        pip = nil
+        output = nil
+        native = nil
         generation += 1
         scrubbing = false
         levels = []
@@ -49,6 +65,24 @@ import WebKit
     }
 
     func send(_ verb: String, _ time: Double = 0) {
+        if let player = native {
+            switch verb {
+            case "pause": player.pause()
+            case "play":
+                if tick.duration > 0 && tick.time >= tick.duration - 0.1 { player.seek(to: .zero) }
+                player.play()
+            case "seek" where time.isFinite:
+                let target = CMTime(seconds: max(0, min(time, tick.duration)), preferredTimescale: 600)
+                player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                AppLog.add("video", "Native seek to \(Int(min(time.magnitude, 604800)))s")
+            case "mute": player.isMuted.toggle()
+            case "pip":
+                if pip?.isPictureInPictureActive == true { pip?.stopPictureInPicture() }
+                else { pip?.startPictureInPicture() }
+            default: break
+            }
+            return
+        }
         guard let web, let frame, time.isFinite else { return }
         web.callAsyncJavaScript("window.__pitTransport(verb,time)",
             arguments: ["verb": verb, "time": time], in: frame, in: .page) { _ in }
@@ -135,6 +169,19 @@ import WebKit
           else v.requestPictureInPicture?.().catch(()=>{});
         }
       };
+      let offered=false;
+      function offerReplay(){
+        if(offered || location.hostname!=='vidsonic.net') return;
+        const sources=[video()?.currentSrc,...performance.getEntriesByType('resource').map(entry=>entry.name)];
+        for(const value of sources){
+          if(!value || !value.startsWith('https://')) continue;
+          const candidate=new URL(value);
+          if(candidate.hostname!=='fr-cdn-0-vs.zfs-bucket.online' || !candidate.pathname.endsWith('.m3u8')) continue;
+          offered=true;
+          window.webkit.messageHandlers.pitClock.postMessage({playlist:value});
+          break;
+        }
+      }
       let last='';
       function sample(){
         if(location.hostname==='vidsonic.net'){
@@ -147,6 +194,7 @@ import WebKit
             return;
           }
         }
+        offerReplay();
         const v=video();
         if(!v || (!legacy && v.readyState < 1 && !v.error)) return;
         if(v.dataset.pitSized!=='1'){

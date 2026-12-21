@@ -4,6 +4,14 @@ import FoundationNetworking
 #endif
 
 struct RacingLap: Decodable {
+    static func suzukaPlaylist(_ value: String) -> URL? {
+        guard value.utf8.count <= 8192, let url = URL(string: value),
+              url.scheme == "https", url.host == "fr-cdn-0-vs.zfs-bucket.online",
+              url.user == nil, url.password == nil, url.port == nil, url.fragment == nil,
+              url.path.hasSuffix(".m3u8") else { return nil }
+        return url
+    }
+
     struct Series: Decodable { let key: String }
     struct Feed: Decodable {
         let name: String
