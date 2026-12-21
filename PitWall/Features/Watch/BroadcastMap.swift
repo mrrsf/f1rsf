@@ -6,6 +6,10 @@ struct BroadcastMap: View {
     @ObservedObject var clock: VideoClock
     let feed: String
     @State private var adjustment = 0.0
+    private var baseOffset: Double {
+        // The known RacingLap offset belongs to its recording, not longer archive broadcasts.
+        feed.contains("·") ? 0 : row.initialOffset
+    }
     private var syncKey: String { "pitwall.sync." + row.id + "." + feed }
     @Environment(LiveTimingStore.self) private var live
     @Environment(AppSettings.self) private var settings
@@ -43,7 +47,7 @@ struct BroadcastMap: View {
                                 ForEach(1...total, id: \.self) { lap in
                                     Button("Lap \(lap)") {
                                         guard let at = engine.lapStart(lap), let origin = row.timestamp else { return }
-                                        change(at.timeIntervalSince(origin) - clock.tick.time - row.initialOffset)
+                                        change(at.timeIntervalSince(origin) - clock.tick.time - baseOffset)
                                     }
                                 }
                             }
@@ -65,6 +69,8 @@ struct BroadcastMap: View {
             if !Task.isCancelled { follow(force: true) }
         }
         .onChange(of: feed) { _, _ in
+            automaticOffset = nil
+            captionDriver = nil
             adjustment = UserDefaults.standard.double(forKey: syncKey)
             follow(force: true)
         }
@@ -89,7 +95,7 @@ struct BroadcastMap: View {
     private func follow(force: Bool = false) {
         guard let engine, engine.loadingText == nil, problem == nil else { return }
         let tick = clock.tick
-        let target = row.mapTime(video: tick.time, offset: (automaticOffset ?? row.initialOffset) + adjustment,
+        let target = row.mapTime(video: tick.time, offset: (automaticOffset ?? baseOffset) + adjustment,
                                  start: engine.startTime, end: engine.endTime)
         let moving = tick.running && target > engine.startTime && target < engine.endTime
         if !moving && engine.isPlaying { engine.pause() }
@@ -185,7 +191,8 @@ struct SessionVideoButton: View {
         defer { loading = false }
         do {
             let data = try await RacingLap.fetch(live: replay == nil)
-            let rows = try data.available(live: replay == nil)
+            let primary = try data.available(live: replay == nil)
+            let rows = replay == nil ? primary : FreeArchive.merged(primary)
             if let replay {
                 playing = rows.first { $0.matchesTiming(name: replay.session_name, start: replay.start) }
                 if playing == nil { message = "No English video replay is listed for this session." }
@@ -193,7 +200,12 @@ struct SessionVideoButton: View {
                 playing = rows.first
                 if playing == nil { message = "No English F1 broadcast is live right now." }
             }
-        } catch { message = "Couldn’t check coverage. Please try again." }
+        } catch {
+            if let replay, let cached = FreeArchive.rows.first(where: {
+                $0.matchesTiming(name: replay.session_name, start: replay.start)
+            }) { playing = cached }
+            else { message = "Couldn’t check coverage. Please try again." }
+        }
     }
 }
 
@@ -230,7 +242,7 @@ extension BroadcastMap {
                    let offset = align.correction(cue, video: video, practice: row.type?.hasPrefix("fp") == true,
                        lapTime: { engine.lapStart($0)?.timeIntervalSince(origin) }),
                    abs(offset) < 5400, adjustment == 0,
-                   abs(offset - (automaticOffset ?? row.initialOffset)) > 2 {
+                   abs(offset - (automaticOffset ?? baseOffset)) > 2 {
                     automaticOffset = offset
                     follow(force: true)
                 }

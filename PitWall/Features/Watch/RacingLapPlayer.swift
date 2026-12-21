@@ -19,9 +19,10 @@ struct RacingLapPlayer: View {
     @State private var attempt = 0
     @State private var loading = true
     @State private var failed = false
+    @State private var tried: Set<Int> = []
 
-    private var feeds: [RacingLap.Feed] { row.english() }
-    private var index: Int { selection ?? feeds.firstIndex { $0.name.lowercased().replacingOccurrences(of: " ", with: "") == "f1tv" } ?? 0 }
+    private var feeds: [RacingLap.Feed] { row.choices() }
+    private var index: Int { selection ?? feeds.firstIndex { $0.name.lowercased().replacingOccurrences(of: " ", with: "").hasPrefix("f1tv") } ?? 0 }
     private var players: [URL] { feeds.indices.contains(index) ? feeds[index].players : [] }
 
     private func rotate(_ portrait: Bool) {
@@ -42,7 +43,7 @@ struct RacingLapPlayer: View {
                 Capsule().fill(.white.opacity(0.35)).frame(width: 32, height: 4)
                 Text(row.weekend.replacingOccurrences(of: " Grand Prix", with: ""))
                     .font(.subheadline.bold()).lineLimit(1)
-                Text(row.session).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text(row.session + (feeds.indices.contains(index) ? " · " + feeds[index].name : "")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }.frame(maxWidth: .infinity)
             Button { showMap.toggle() } label: {
                 Image(systemName: showMap ? "map.fill" : "map").frame(width: 38, height: 44)
@@ -64,7 +65,7 @@ struct RacingLapPlayer: View {
                 if players.count > 1 {
                     Button("Switch server") { backup = (backup + 1) % players.count; reset() }
                 }
-                Button("Reload video") { reset() }
+                Button("Reload video") { tried = []; reset() }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 38, height: 44) }
                 .accessibilityLabel("Feed")
         }
@@ -110,10 +111,12 @@ struct RacingLapPlayer: View {
                         }
                     if !immersive {
                         TransportBar(clock: clock, live: row.isLive)
-                        if !side && !split && !feeds.isEmpty {
+                        if !side && !split && !feeds.isEmpty && feeds.count <= 2 {
                             Picker("Commentary", selection: Binding(get: { index }, set: { choose($0) })) {
                                 ForEach(feeds.indices, id: \.self) { i in Text(feeds[i].name).tag(i) }
                             }.pickerStyle(.segmented).padding()
+                        } else if !side && !split && feeds.indices.contains(index) {
+                            Text(feeds[index].name).font(.caption).foregroundStyle(.secondary).padding(8)
                         }
                     }
                 }
@@ -142,17 +145,23 @@ struct RacingLapPlayer: View {
             Color.black
             if players.indices.contains(backup), !failed {
                 let token = attempt
+                let tapToStart = players[backup].host == "ok.ru"
+                let external = players[backup].host != "weellz.live"
                 LapFrame(url: players[backup], clock: clock) { success in
                     guard attempt == token, !failed else { return }
                     if success { if loading { loading = false } } else { advance() }
                 }
-                .allowsHitTesting(false)
+                .allowsHitTesting(external && !clock.ready)
                 .id(token)
                 .task(id: token) {
-                    do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(tapToStart ? 90 : 25)) } catch { return }
                     if loading && attempt == token { advance() }
                 }
-                if loading || clock.tick.buffering { ProgressView().allowsHitTesting(false) }
+                if loading && tapToStart {
+                    VStack { Spacer(); Text("Tap the video to start").font(.caption.bold())
+                        .padding(8).background(.black.opacity(0.7), in: Capsule()).padding(6) }
+                        .allowsHitTesting(false)
+                } else if loading || clock.tick.buffering { ProgressView().allowsHitTesting(false) }
                 else if !clock.tick.running {
                     Button { clock.send("play") } label: {
                         Image(systemName: "play.circle.fill").font(.system(size: 48))
@@ -162,7 +171,8 @@ struct RacingLapPlayer: View {
             } else {
                 VStack {
                     Text("Player unavailable").font(.headline)
-                    Button("Try again") { backup = 0; reset() }.buttonStyle(.bordered)
+                    if feeds.count > 1 { Text("Choose another feed from the menu.").font(.caption).foregroundStyle(.secondary) }
+                    Button("Try again") { tried = []; backup = 0; reset() }.buttonStyle(.bordered)
                 }
             }
         }
@@ -171,6 +181,7 @@ struct RacingLapPlayer: View {
     private func choose(_ i: Int) {
         guard feeds.indices.contains(i) else { return }
         selection = i
+        tried = []
         backup = 0
         reset()
     }
@@ -181,8 +192,22 @@ struct RacingLapPlayer: View {
         attempt += 1
     }
     private func advance() {
+        if !row.isLive && clock.tick.time > 30 {
+            // Recordings may have different pre-roll. Do not silently jump to another recording mid-race.
+            failed = true
+            loading = false
+            return
+        }
         if backup + 1 < players.count { backup += 1; reset() }
-        else { failed = true; loading = false }
+        else {
+            tried.insert(index)
+            // Only automatically switch between known/expected English feeds.
+            if let next = feeds.indices.first(where: { !tried.contains($0) && feeds[$0].language == "en" }) {
+                selection = next
+                backup = 0
+                reset()
+            } else { failed = true; loading = false }
+        }
     }
 }
 
@@ -191,7 +216,7 @@ private struct LapFrame: UIViewRepresentable {
     let clock: VideoClock
     let result: (Bool) -> Void
 
-    func makeCoordinator() -> Delegate { Delegate(result, clock) }
+    func makeCoordinator() -> Delegate { Delegate(result, clock, url.host ?? "") }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
@@ -308,6 +333,22 @@ private struct LapFrame: UIViewRepresentable {
             }
           },
           {
+            "trigger": { "url-filter": "^https://ok[.]ru/" },
+            "action": { "type": "ignore-previous-rules" }
+          },
+          {
+            "trigger": { "url-filter": "^https://st-ok[.]cdn-vk[.]ru/" },
+            "action": { "type": "ignore-previous-rules" }
+          },
+          {
+            "trigger": { "url-filter": "^https://st[.]okcdn[.]ru/" },
+            "action": { "type": "ignore-previous-rules" }
+          },
+          {
+            "trigger": { "url-filter": "^https://hakunamatata5[.]org/" },
+            "action": { "type": "ignore-previous-rules" }
+          },
+          {
             "trigger": {
               "url-filter": "^https://com[.]rsf[.]pitwall/"
             },
@@ -331,7 +372,7 @@ private struct LapFrame: UIViewRepresentable {
         <iframe src="\(src)" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>
         """
         let delegate = context.coordinator
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "pit-safe-v2", encodedContentRuleList: rules) { [weak web, weak delegate] list, _ in
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "pit-safe-v3", encodedContentRuleList: rules) { [weak web, weak delegate] list, _ in
             guard let web, let delegate, web.navigationDelegate != nil else { return }
             guard let list else { delegate.result(false); return }
             web.configuration.userContentController.add(list)
@@ -351,9 +392,12 @@ private struct LapFrame: UIViewRepresentable {
         let clock: VideoClock
         let result: (Bool) -> Void
         private var started = false
-        init(_ result: @escaping (Bool) -> Void, _ clock: VideoClock) { self.result = result; self.clock = clock }
+        private let host: String
+        init(_ result: @escaping (Bool) -> Void, _ clock: VideoClock, _ host: String) {
+            self.result = result; self.clock = clock; self.host = host
+        }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.frameInfo.securityOrigin.host == "weellz.live",
+            guard message.frameInfo.securityOrigin.host == host,
                   let web = message.webView, web.navigationDelegate === self,
                   let a = message.body as? [NSNumber], a.count == 6,
                   (0...604800).contains(a[0].doubleValue), (0...604800).contains(a[1].doubleValue) else { return }
@@ -367,7 +411,8 @@ private struct LapFrame: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let frame = action.targetFrame else { decisionHandler(.cancel); return }
-            if !frame.isMainFrame && action.request.url?.host != "weellz.live" { decisionHandler(.cancel); return }
+            if !frame.isMainFrame && (action.request.url?.host != host || action.request.url?.scheme != "https" ||
+                                      action.navigationType == .linkActivated) { decisionHandler(.cancel); return }
             if frame.isMainFrame {
                 guard !started else { decisionHandler(.cancel); return }
                 started = true
@@ -376,7 +421,7 @@ private struct LapFrame: UIViewRepresentable {
         }
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                      decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-            if let http = response.response as? HTTPURLResponse, http.url?.host == "weellz.live",
+            if let http = response.response as? HTTPURLResponse, http.url?.host == host,
                http.statusCode >= 400 {
                 decisionHandler(.cancel)
                 result(false)

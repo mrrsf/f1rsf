@@ -1,6 +1,6 @@
 import Foundation
 let decoder = JSONDecoder()
-// Run from the project root with swiftc PitWall/Features/Watch/RacingLap.swift Tests/RacingLap/main.swift -o /tmp/check-laps && /tmp/check-laps
+// Run from the project root with swiftc PitWall/Features/Watch/RacingLap.swift PitWall/Features/Watch/FreeArchive.swift Tests/RacingLap/main.swift -o /tmp/check-laps && /tmp/check-laps
 let replay = """
 {"refresh":300,"generated":"2026-12-06T19:00:00Z","replays":[{"id":"race-one","weekend":"Test GP","session":"Race","series":{"key":"f1"},"type":"race","date":"2026-12-06T13:00:00Z","feeds":[
 {"name":"International Feed","language":"en","embed":"https://weellz.live/replay?id=test"},
@@ -61,3 +61,23 @@ precondition(abu.mapTime(video: 0, offset: -100, start: start, end: finish) == s
 precondition(abu.mapTime(video: 7508, offset: 0, start: start, end: finish) == finish)
 precondition(abu.mapTime(video: 500, offset: 10, start: start, end: finish) == start.addingTimeInterval(510))
 print("Replay sync, trim and bounds passed", synced)
+
+// The bundled archive is local fallback, never a replacement for working RacingLap entries.
+let free = FreeArchive.rows
+precondition(!free.isEmpty && Set(free.map(\.id)).count == free.count)
+let china = free.first { $0.weekend == "Chinese Grand Prix" && $0.type == "race" }!
+precondition(china.choices().count == 3)
+precondition(china.english().contains { $0.name.hasPrefix("F1 TV") })
+precondition(china.english().contains { $0.name.hasPrefix("Sky Sports") })
+precondition(china.matchesTiming(name: "Race", start: RacingLap.time("2026-03-15T07:00:00Z")))
+let chinaPrimary = try decoder.decode(RacingLap.self, from: Data(replay.replacingOccurrences(of: "2026-12-06T13:00:00Z", with: "2026-03-15T07:00:00Z").utf8)).available(live: false)
+let merged = FreeArchive.merged(chinaPrimary)
+let match = merged.filter { $0.matchesTiming(name: "Race", start: china.timestamp) }
+precondition(match.count == 1 && match[0].id == "race-one" && match[0].choices().count == 5)
+precondition(free.allSatisfy { !$0.choices().isEmpty })
+let bad = ["https://ok.ru.evil.invalid/videoembed/123","https://ok.ru/videoembed/123?redirect=evil","https://ok.ru/notvideo/123","https://hakunamatata5.org/lewis/abc.html#evil","http://ok.ru/videoembed/123"]
+for url in bad {
+    let feed = try decoder.decode(RacingLap.Feed.self, from: JSONEncoder().encode(["name":"Bad", "language":"en", "embed":url]))
+    precondition(feed.players.isEmpty)
+}
+print("Archive, China feed choices, merge and host validation passed:", free.count, "sessions")

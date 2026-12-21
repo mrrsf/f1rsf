@@ -3,7 +3,7 @@ import SwiftUI
 struct WatchView: View {
     @Environment(\.scenePhase) private var phase
     @State private var live: [RacingLap.Session]?
-    @State private var archive: [RacingLap.Session]?
+    @State private var archive: [RacingLap.Session]? = FreeArchive.rows
     @State private var liveError = false
     @State private var archiveError = false
     @State private var playing: RacingLap.Session?
@@ -14,7 +14,7 @@ struct WatchView: View {
     private var results: [RacingLap.Session] {
         (archive ?? []).filter { row in
             (!racesOnly || row.type == "race") &&
-            (query.isEmpty || "\(row.title) \(row.year ?? 0)".localizedStandardContains(query))
+            (query.isEmpty || "\(row.title) \(row.year ?? 0) \(row.weekend.contains("Chinese") ? "China Shanghai" : "")".localizedStandardContains(query))
         }
     }
 
@@ -44,7 +44,7 @@ struct WatchView: View {
                 if archive == nil && !archiveError { LoadingCard(text: "Loading replays…") }
                 if archive != nil && results.isEmpty { Text("No matching replays").foregroundStyle(.secondary) }
                 ForEach(results) { row in play(row) }
-                Text("English feeds from RacingLap. Replays follow the video clock. Use Adjust to fine-tune the map.")
+                Text("Free replay feeds from multiple sources. Unverified commentary is labelled. Replays follow the video clock; use Adjust to fine-tune each feed.")
                     .font(.caption).foregroundStyle(Theme.secondaryText)
                 NavigationLink { WatchDirectory() } label: {
                     Label("Broadcasters, radio and highlights", systemImage: "tv")
@@ -78,6 +78,11 @@ struct WatchView: View {
                         Text(row.weekend).font(.headline)
                         Text(row.isLive ? "LIVE · \(row.session)" : "\(row.session) · \(row.timestamp?.formatted(date: .abbreviated, time: .omitted) ?? "")")
                             .font(.subheadline).foregroundStyle(row.isLive ? Theme.green : Theme.secondaryText)
+                        if !row.isLive {
+                            Text("\(row.choices().count) feed\(row.choices().count == 1 ? "" : "s")" +
+                                 (row.choices().contains { $0.name.hasPrefix("Sky Sports") } ? " · Sky Sports" : ""))
+                                .font(.caption2).foregroundStyle(Theme.secondaryText)
+                        }
                     }
                     Spacer()
                     Image(systemName: "map").foregroundStyle(Theme.secondaryText)
@@ -98,7 +103,7 @@ struct WatchView: View {
                     liveError = false
                     delay = max(data.refresh, data.events?.isEmpty == true ? 60 : 10)
                 } else {
-                    archive = rows
+                    archive = FreeArchive.merged(rows)
                     archiveError = false
                     delay = max(300, data.refresh)
                 }

@@ -57,3 +57,29 @@ These providers remain useful to viewers who choose their local commentary; they
 ## Test boundary
 
 The provider selection rules and public source facts were checked. The project was parsed with the available Swift compiler and a standalone registry harness exercised regional rights, session matching, replay delay, stale-live suppression and English-language filtering. This environment is Linux and has no Xcode, iOS Simulator or WKWebView, so actual playback start, audio language, full-screen, orientation, cookies, return navigation and provider error recovery have **not** been tested on iPhone. They are implemented where supported by WKWebView but remain runtime-unverified.
+
+### December 21, 2026 — additional free replay embeds
+
+Pit Wall now merges a bundled snapshot of public FullRaces embed listings (OK)
+and OvertakeFans race listings into the live RacingLap replay catalog. The
+snapshot includes 101 sessions, 21 Grands Prix and 139 feed listings. It skips
+blocked/missing OK entries, multipart Dailymotion videos, and a Bahrain-labelled
+October event whose timing metadata gives a different location. RacingLap stays
+the primary source, and matching rows retain its identifier for saved sync.
+Provider labels are used for F1 TV and Sky Sports versions; unlabelled audio is
+explicitly marked, and OvertakeFans English is expected rather than individually
+confirmed. China F1 TV, Sky Sports and OvertakeFans were tested for playback and
+seeking in a desktop browser. No subscription is required by these public embeds.
+The third-party hosts may change or remove their listings.
+
+The WebKit transport now handles the supported embed hosts and a shadow-root
+video element, while retaining the existing navigation restrictions and
+third-party script/content filtering. Filtering reduces unexpected advertising
+but is not a guarantee of ad-free playback. No embedded media URLs are extracted.
+Map offsets and caption-assisted sync are isolated by feed. A longer recording
+may need calibration even if the same commentary is used.
+
+RacingLap remains the dynamically updated live source. Additional live providers
+were investigated, but those requiring unfiltered advertising or lacking a
+testable live event are not automatically included. The next live race is
+required to confirm availability and playback. No simulator testing was requested.

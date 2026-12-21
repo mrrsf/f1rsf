@@ -30,20 +30,24 @@ import WebKit
 
     static let script = """
     (() => {
-      if (location.hostname !== 'weellz.live') return;
+      const legacy = location.hostname === 'weellz.live';
+      if (!legacy && !['ok.ru','hakunamatata5.org'].includes(location.hostname)) return;
       const style = document.createElement('style');
       style.textContent = 'html,body{background:black!important}body,body *{visibility:hidden!important;pointer-events:none!important}body video{visibility:visible!important;opacity:1!important;object-fit:contain!important}';
       function protect() {
         if (!document.documentElement) return;
         document.documentElement.appendChild(style);
       }
-      if(document.documentElement) protect(); else document.addEventListener('DOMContentLoaded', protect, {once:true});
-      const video = () => Array.from(document.querySelectorAll('video')).sort((a,b)=>b.clientWidth-a.clientWidth)[0];
+      if(legacy) { if(document.documentElement) protect(); else document.addEventListener('DOMContentLoaded', protect, {once:true}); }
+      const video = () => {
+        const root = document.querySelector('.shadow-root-container')?.shadowRoot || document;
+        return Array.from(root.querySelectorAll('video')).sort((a,b)=>b.clientWidth-a.clientWidth)[0];
+      };
       window.__pitTransport = (verb,t) => {
         const v = video();
         if(!v) return;
         let j;
-        try { j = window.jwplayer?.(); } catch {}
+        try { if(legacy) j = window.jwplayer?.(); } catch {}
         if(verb==='play') {
           if(j?.play) j.play(true); else v.play().catch(()=>{});
         } else if(verb==='pause') {
@@ -60,7 +64,7 @@ import WebKit
       let last='';
       function sample(){
         const v=video();
-        if(!v) return;
+        if(!v || (!legacy && v.readyState < 1 && !v.error)) return;
         const msg=[v.currentTime||0,Number.isFinite(v.duration)?v.duration:0,
                    !v.paused&&!v.ended&&!v.seeking&&v.readyState>=3,
                    v.seeking||(!v.paused&&v.readyState<3),v.muted,!!v.error||!!document.querySelector('.jw-state-error')];

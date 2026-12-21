@@ -14,8 +14,18 @@ struct RacingLap: Decodable {
         var players: [URL] {
             ([embed].compactMap { $0 } + (backups ?? [])).compactMap { value in
                 guard let url = URL(string: value), url.scheme == "https",
-                      url.host == "weellz.live", url.user == nil, url.password == nil,
+                      url.user == nil, url.password == nil,
                       url.port == nil else { return nil }
+                switch url.host {
+                case "weellz.live": return url
+                case "ok.ru":
+                    guard url.query == nil, url.fragment == nil,
+                          url.path.range(of: #"^/videoembed/[0-9]+$"#, options: .regularExpression) != nil else { return nil }
+                case "hakunamatata5.org":
+                    guard url.query == nil, url.fragment == nil,
+                          url.path.range(of: #"^/lewis/[A-Za-z0-9]+\.html$"#, options: .regularExpression) != nil else { return nil }
+                default: return nil
+                }
                 return url
             }
         }
@@ -36,6 +46,16 @@ struct RacingLap: Decodable {
                 $0.language?.lowercased() == "en" && $0.onboard != true &&
                 (RacingLap.time($0.opens) ?? .distantPast) <= now && !$0.players.isEmpty
             }
+        }
+
+        // Keep verified/expected English sources ahead of explicitly unlabelled alternatives.
+        func choices(at now: Date = Date()) -> [Feed] {
+            let unknown = isLive ? [] : (channels ?? feeds ?? []).filter {
+                $0.language == "und" && $0.onboard != true && !$0.players.isEmpty &&
+                $0.players.allSatisfy { $0.host == "ok.ru" } &&
+                (RacingLap.time($0.opens) ?? .distantPast) <= now
+            }
+            return english(at: now) + unknown
         }
 
         func matches(_ kind: String, _ when: Date?) -> Bool {
