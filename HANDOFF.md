@@ -74,3 +74,4 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - `CaptionReader` now recognises text only in two crops (caption strip, lap/clock corner), not the whole frame.
 - `ScanPace` (in `BroadcastCue.swift`, tested in `Tests/BroadcastCue`): 1.8 s normally, 3 s when nothing changes or the phone is warm, 4.5 s when hot or in Low Power Mode, stopped when critical. No scanning when the map is hidden in full screen, or when a pinned driver makes it pointless.
 - Next, only after real measurements: driver guesses from race data (overtakes, pits, race control), cached results for rewinds, Eco/Balanced modes. Audio transcription and visual car recognition are parked.
+- 1.0.26 (run 50915347089) built and published to f1rsf.web.app and TestFlight, 22 Dec 2026. Battery log and new caption crops not yet tried on a real phone; waiting for Raphael's Auto on / Auto off replays.
