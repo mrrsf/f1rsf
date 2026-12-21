@@ -15,6 +15,7 @@ struct VideoPlayerSheet: View {
     @State private var scrubbing: Double?
     @State private var dragDown: CGFloat = 0
     @State private var webChromeHidden = false
+    @AppStorage("pitwall.player.showMap") private var showMap = true
 
     private var source: InAppWebSource {
         switch provider.route {
@@ -50,7 +51,12 @@ struct VideoPlayerSheet: View {
     private func portraitLayout(_ size: CGSize) -> some View {
         VStack(spacing: 0) {
             topBar
-            if isYouTube {
+            if showMap {
+                // Half and half: video on top, live map / timing below.
+                video.frame(width: size.width, height: isYouTube ? size.width * 9 / 16 : size.height * 0.42)
+                if isYouTube { controls(compact: false, slim: true).padding(.horizontal, 16).padding(.vertical, 8) }
+                OfficialMapPane()
+            } else if isYouTube {
                 video.frame(width: size.width, height: size.width * 9 / 16)
                 controls(compact: false).padding(.horizontal, 20).padding(.top, 14)
                 infoCard.padding(20)
@@ -65,7 +71,27 @@ struct VideoPlayerSheet: View {
 
     private func landscapeLayout(_ size: CGSize) -> some View {
         Group {
-            if isYouTube {
+            if showMap {
+                HStack(spacing: 0) {
+                    VStack(spacing: 6) {
+                        HStack {
+                            roundButton("chevron.down") { close() }
+                            Spacer()
+                            roundButton("map.fill") { withAnimation(.snappy) { showMap = false } }
+                        }
+                        .padding(.horizontal, 8)
+                        if isYouTube {
+                            video.aspectRatio(16 / 9, contentMode: .fit)
+                            controls(compact: false, slim: true).padding(.horizontal, 10)
+                            Spacer(minLength: 0)
+                        } else {
+                            video
+                        }
+                    }
+                    .frame(width: size.width * 0.56)
+                    OfficialMapPane()
+                }
+            } else if isYouTube {
                 // Video as large as possible; native controls live in a side column, never over the video.
                 let videoW = min(size.width - 76, size.height * 16 / 9)
                 HStack(spacing: 0) {
@@ -80,6 +106,7 @@ struct VideoPlayerSheet: View {
                         HStack(spacing: 10) {
                             roundButton("chevron.down") { close() }
                             roundButton("arrow.down.right.and.arrow.up.left") { rotate(portrait: true) }
+                            roundButton("map") { withAnimation(.snappy) { showMap = true } }
                             roundButton("eye.slash") { withAnimation { webChromeHidden = true } }
                         }
                         .padding(12)
@@ -113,6 +140,11 @@ struct VideoPlayerSheet: View {
                 Text(provider.content.rawValue).font(.caption2).foregroundStyle(.secondary)
             }
             Spacer()
+            Button { withAnimation(.snappy) { showMap.toggle() } } label: {
+                Image(systemName: showMap ? "map.fill" : "map").font(.title3)
+            }
+            .frame(width: 44, height: 44)
+            .accessibilityLabel(showMap ? "Hide map" : "Show map")
             AirPlayButton().frame(width: 44, height: 44)
             Menu {
                 Button { playerState.retry() } label: { Label("Reload", systemImage: "arrow.clockwise") }
@@ -136,10 +168,26 @@ struct VideoPlayerSheet: View {
         .background(.ultraThinMaterial)
     }
 
-    @ViewBuilder private func controls(compact: Bool) -> some View {
+    @ViewBuilder private func controls(compact: Bool, slim: Bool = false) -> some View {
         let shown = scrubbing ?? yt.time
         let total = max(yt.duration, 1)
-        if compact {
+        if slim {
+            HStack(spacing: 16) {
+                Button { yt.skip(-10) } label: { Image(systemName: "gobackward.10") }
+                Button { yt.togglePlay() } label: {
+                    Image(systemName: yt.playing ? "pause.fill" : "play.fill").font(.title2)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                Button { yt.skip(10) } label: { Image(systemName: "goforward.10") }
+                Slider(value: Binding(get: { shown }, set: { scrubbing = $0 }), in: 0...total,
+                       onEditingChanged: { editing in
+                           if !editing, let s = scrubbing { yt.seek(to: s); scrubbing = nil }
+                       })
+                Text(Self.clock(shown)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Button { yt.toggleMute() } label: { Image(systemName: yt.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") }
+            }
+            .disabled(!yt.ready).opacity(yt.ready ? 1 : 0.4)
+        } else if compact {
             VStack(spacing: 22) {
                 roundButton("chevron.down") { close() }
                 Spacer()
@@ -152,6 +200,7 @@ struct VideoPlayerSheet: View {
                 Text(Self.clock(shown)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
                 Button { yt.toggleMute() } label: { Image(systemName: yt.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") }
+                Button { withAnimation(.snappy) { showMap = true } } label: { Image(systemName: "map") }
                 Button { rotate(portrait: true) } label: { Image(systemName: "arrow.down.right.and.arrow.up.left") }
             }
             .padding(.vertical, 18)
