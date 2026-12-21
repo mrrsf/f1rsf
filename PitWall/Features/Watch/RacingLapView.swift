@@ -44,7 +44,7 @@ struct WatchView: View {
                 if archive == nil && !archiveError { LoadingCard(text: "Loading replays…") }
                 if archive != nil && results.isEmpty { Text("No matching replays").foregroundStyle(.secondary) }
                 ForEach(results) { row in play(row) }
-                Text("English feeds from RacingLap. Video may include ads. Map timing is independent of the broadcast.")
+                Text("English feeds from RacingLap. Replays follow the video clock. Use Adjust to fine-tune the map.")
                     .font(.caption).foregroundStyle(Theme.secondaryText)
                 NavigationLink { WatchDirectory() } label: {
                     Label("Broadcasters, radio and highlights", systemImage: "tv")

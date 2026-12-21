@@ -190,9 +190,13 @@ final class ReplayEngine {
     func skip(_ seconds: TimeInterval) { seek(to: currentTime.addingTimeInterval(seconds)) }
 
     /// Jumps to the start of a lap (by the leader's timing).
-    func jump(toLap lap: Int) {
+    func lapStart(_ lap: Int) -> Date? {
         let starts = lapsByDriver.values.compactMap { $0.first { $0.lap_number == lap }.flatMap { OpenF1.date($0.date_start) } }
-        if let first = starts.min() { seek(to: first) }
+        return starts.min()
+    }
+
+    func jump(toLap lap: Int) {
+        if let first = lapStart(lap) { seek(to: first) }
     }
 
     private let chunkLength: TimeInterval = 60

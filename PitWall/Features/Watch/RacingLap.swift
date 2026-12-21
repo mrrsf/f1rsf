@@ -83,3 +83,12 @@ extension RacingLap.Session {
         return abs(start.timeIntervalSince(timestamp)) < 6 * 3600
     }
 }
+
+extension RacingLap.Session {
+    // Approximate the pre-roll from the observed 58:07 / lap 35 reference for this race only.
+    var initialOffset: Double { id == "Obqa2gX7YQB" ? -138 : 0 }
+
+    func mapTime(video: Double, offset: Double, start: Date, end: Date) -> Date {
+        min(end, max(start, (timestamp ?? start).addingTimeInterval(video + offset)))
+    }
+}

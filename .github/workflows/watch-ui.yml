@@ -20,6 +20,8 @@ jobs:
           set -eo pipefail
           ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next((d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in v if d["name"].startswith("iPhone")), ""))')
           test -n "$ID" || { echo "No iPhone simulator installed"; exit 1; }
+          xcrun simctl bootstatus "$ID" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
+          BOOT_PID=$!
           brew install xcodegen
           cat >> project.yml <<'SPEC'
 
@@ -45,6 +47,8 @@ jobs:
                 targets: [WatchUITests]
           SPEC
           xcodegen generate
-          xcodebuild test -project PitWall.xcodeproj -scheme WatchSmoke -destination "platform=iOS Simulator,id=$ID" \
+          wait "$BOOT_PID"
+          xcrun simctl list devices booted
+          xcodebuild test -project PitWall.xcodeproj -scheme WatchSmoke -configuration Release -destination "platform=iOS Simulator,id=$ID" \
             -parallel-testing-enabled NO COMPILER_INDEX_STORE_ENABLE=NO ARCHS="$(uname -m)" \
             2>&1 | grep -E 'error:|Test Case|Test Suite|skipped|TEST |failed|Executed|Assertion'

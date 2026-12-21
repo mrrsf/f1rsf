@@ -3,6 +3,10 @@ import SwiftUI
 /// Reuse the driver's selection, track renderer and timing sources from the Live and Replay screens.
 struct BroadcastMap: View {
     let row: RacingLap.Session
+    @ObservedObject var clock: VideoClock
+    let feed: String
+    @State private var adjustment = 0.0
+    private var syncKey: String { "pitwall.sync." + row.id + "." + feed }
     @Environment(LiveTimingStore.self) private var live
     @Environment(AppSettings.self) private var settings
     @Environment(\.scenePhase) private var phase
@@ -22,19 +26,68 @@ struct BroadcastMap: View {
                 Button("Retry map") { retry += 1 }.padding()
             } else if let engine, engine.loadingText == nil {
                 map(engine.state)
-                ReplayMapControls(engine: engine)
+                HStack {
+                    Label("Video sync", systemImage: "link").font(.caption.bold())
+                    Spacer()
+                    Menu {
+                        ForEach([-60,-10,-1,1,10,60], id: \.self) { step in
+                            Button(String(format: "%+d seconds", step)) { change(adjustment + Double(step)) }
+                        }
+                        if let total = engine.state.totalLaps, total > 0, total < 500 {
+                            Menu("Match start of lap") {
+                                ForEach(1...total, id: \.self) { lap in
+                                    Button("Lap \(lap)") {
+                                        guard let at = engine.lapStart(lap), let origin = row.timestamp else { return }
+                                        change(at.timeIntervalSince(origin) - clock.tick.time - row.initialOffset)
+                                    }
+                                }
+                            }
+                        }
+                        Button("Reset offset") { change(0) }
+                    } label: {
+                        Label(String(format: "Adjust %+.0fs", adjustment), systemImage: "slider.horizontal.3")
+                    }
+                }.font(.subheadline).padding(10).background(Theme.card)
             } else {
                 ProgressView(engine?.loadingText ?? "Finding session map…")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
-        .task(id: retry) { await load() }
+        .task(id: retry) {
+            adjustment = UserDefaults.standard.double(forKey: syncKey)
+            await load()
+            if !Task.isCancelled { follow(force: true) }
+        }
+        .onChange(of: feed) { _, _ in
+            adjustment = UserDefaults.standard.double(forKey: syncKey)
+            follow(force: true)
+        }
+        .onChange(of: clock.tick) { _, _ in follow() }
         .onDisappear { engine?.pause() }
         .onChange(of: phase) { _, value in
             if value == .background { engine?.pause() }
             if value == .active && row.isLive { live.start(token: settings.usableF1TVToken) }
         }
+    }
+
+    private func change(_ value: Double) {
+        adjustment = value
+        UserDefaults.standard.set(value, forKey: syncKey)
+        follow(force: true)
+    }
+
+    private func follow(force: Bool = false) {
+        guard let engine, engine.loadingText == nil, problem == nil else { return }
+        let tick = clock.tick
+        let target = row.mapTime(video: tick.time, offset: row.initialOffset + adjustment,
+                                 start: engine.startTime, end: engine.endTime)
+        let moving = tick.running && target > engine.startTime && target < engine.endTime
+        if !moving && engine.isPlaying { engine.pause() }
+        if force || abs(target.timeIntervalSince(engine.currentTime)) > (moving ? 0.8 : 0.1) {
+            engine.seek(to: target)
+        }
+        if moving && !engine.isPlaying { engine.play() }
     }
 
     private func map(_ state: SessionState) -> some View {
@@ -70,29 +123,6 @@ struct BroadcastMap: View {
         } catch {
             if !Task.isCancelled { problem = "Couldn’t load timing data." }
         }
-    }
-}
-
-private struct ReplayMapControls: View {
-    let engine: ReplayEngine
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                Text("Map").font(.caption.bold())
-                Button { engine.skip(-10) } label: { Image(systemName: "gobackward.10") }
-                Button { engine.isPlaying ? engine.pause() : engine.play() } label: {
-                    Image(systemName: engine.isPlaying ? "pause.circle.fill" : "play.circle.fill").font(.title)
-                }.accessibilityLabel(engine.isPlaying ? "Pause map" : "Start map")
-                Button { engine.skip(10) } label: { Image(systemName: "goforward.10") }
-                Spacer()
-                Text(engine.currentTime.formatted(date: .omitted, time: .standard)).font(.caption.monospacedDigit())
-            }
-            Slider(value: Binding(get: { engine.currentTime.timeIntervalSince(engine.startTime) },
-                                  set: { engine.seek(to: engine.startTime.addingTimeInterval($0)) }),
-                   in: 0...max(1, engine.endTime.timeIntervalSince(engine.startTime)))
-                .accessibilityLabel("Map time").tint(Theme.accent)
-            Text("Align the map with the replay manually.").font(.caption2).foregroundStyle(.secondary)
-        }.padding(.horizontal, 12).padding(.vertical, 5).background(Theme.card)
     }
 }
 

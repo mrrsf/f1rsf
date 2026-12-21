@@ -49,3 +49,15 @@ if CommandLine.arguments.count == 3 {
     }
     print("Unique session matches", matched, "of", videos.count)
 }
+
+// Regression: 58:07 on the 2026 Abu Dhabi broadcast falls inside lap 35.
+let abuData = replay.replacingOccurrences(of: "race-one", with: "Obqa2gX7YQB")
+let abu = try decoder.decode(RacingLap.self, from: Data(abuData.utf8)).replays![0]
+let start = abu.timestamp!
+let finish = start.addingTimeInterval(5700)
+let synced = abu.mapTime(video: 3487, offset: abu.initialOffset, start: start, end: finish)
+precondition((3297.338..<3401.498).contains(synced.timeIntervalSince(start)))
+precondition(abu.mapTime(video: 0, offset: -100, start: start, end: finish) == start)
+precondition(abu.mapTime(video: 7508, offset: 0, start: start, end: finish) == finish)
+precondition(abu.mapTime(video: 500, offset: 10, start: start, end: finish) == start.addingTimeInterval(510))
+print("Replay sync, trim and bounds passed", synced)
