@@ -48,12 +48,17 @@ actor HTTP {
     func data(_ url: URL, maxAge: TimeInterval = 60, headers: [String: String] = [:]) async throws -> Data {
         if let (date, data) = memory[url], Date().timeIntervalSince(date) < maxAge { return data }
         var attempt = 0
+        let started = Date()
+        let label = "\(url.host ?? "")\(url.path)\(url.query.map { "?" + $0.prefix(120) } ?? "")"
         while true {
             try await waitForSlot(host: url.host ?? "")
             var req = URLRequest(url: url)
             for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-            let (data, response) = try await session.data(for: req)
+            let data: Data, response: URLResponse
+            do { (data, response) = try await session.data(for: req) }
+            catch { AppLog.add("net", "ERROR \(label): \(error.localizedDescription)"); throw error }
             let code = (response as? HTTPURLResponse)?.statusCode ?? 200
+            AppLog.add("net", "\(code) \(label) \(data.count / 1024) KB in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
             if code == 429 || code == 503, attempt < 4 {
                 attempt += 1
                 try await Task.sleep(nanoseconds: UInt64(Double(attempt) * 1.5 * 1_000_000_000))

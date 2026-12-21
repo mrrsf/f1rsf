@@ -87,6 +87,7 @@ struct SettingsView: View {
 
             Section("About") {
                 Button("Run setup again") { s.onboarded = false }
+                NavigationLink("Diagnostics log") { LogView() }
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
                 Text("Personal, non-commercial app. Data: F1 live timing (livetiming.formula1.com), OpenF1 (openf1.org), Jolpica F1 (jolpi.ca), MultiViewer circuit maps and Open-Meteo weather. Not affiliated with Formula 1. F1 and Formula 1 are trademarks of Formula One Licensing B.V.")
                     .font(.caption).foregroundStyle(Theme.secondaryText)

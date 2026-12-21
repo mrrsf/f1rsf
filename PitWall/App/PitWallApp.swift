@@ -26,6 +26,7 @@ struct PitWallApp: App {
                 }
         }
         .onChange(of: phase) { _, p in
+            AppLog.add("app", "Phase: \(p)")
             if p == .active { Task { await season.load(force: true) }; Updater.shared.check() }
             // Keep the feed while the app is open; drop it in the background to save battery.
             if p == .background, live.isRunning { live.stop() }

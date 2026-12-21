@@ -17,6 +17,7 @@ import SwiftUI
                   let items = p["items"] as? [[String: Any]], let meta = items.first?["metadata"] as? [String: Any],
                   let v = meta["bundle-version"] as? String else { return }
             newVersion = v.compare(mine, options: .numeric) == .orderedDescending ? v : nil
+            AppLog.add("update", "Installed \(mine), latest \(v)")
         }
     }
 

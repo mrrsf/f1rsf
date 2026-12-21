@@ -24,6 +24,7 @@ final class LiveTimingStore {
         reconnectAttempts = 0
         state.reset()
         state.statusText = "Connecting to live timing…"
+        AppLog.add("live", "Connecting (F1 TV token: \(token == nil ? "no" : "yes"))")
         state.positionProvider = estimator
         state.providerVersion += 1
         connect(token: token)
@@ -49,6 +50,7 @@ final class LiveTimingStore {
         switch event {
         case .status(let s):
             state.statusText = s
+            AppLog.add("live", s)
             if s == "Connected" { state.isConnected = true; reconnectAttempts = 0 }
         case .snapshot(let snap):
             raw = snap.object ?? [:]
@@ -70,6 +72,7 @@ final class LiveTimingStore {
             reconnectAttempts += 1
             let delay = min(30.0, pow(2.0, Double(reconnectAttempts)))
             state.statusText = error.map { "Disconnected (\($0.localizedDescription)). Retrying…" } ?? "Feed closed. Retrying…"
+            AppLog.add("live", "ERROR " + state.statusText)
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 guard let self, self.isRunning else { return }
@@ -87,7 +90,9 @@ final class LiveTimingStore {
         guard let v = raw[topic] else { return }
         switch topic {
         case "SessionInfo": parseSessionInfo(v)
-        case "SessionStatus": state.sessionStatus = v["Status"].string ?? state.sessionStatus
+        case "SessionStatus":
+            state.sessionStatus = v["Status"].string ?? state.sessionStatus
+            AppLog.add("live", "Session status: \(state.sessionStatus)")
         case "DriverList": parseDrivers(v)
         case "TimingData":
             estimator.update(timing: v, patch: patch, now: Date())

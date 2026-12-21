@@ -19,7 +19,7 @@ struct ScheduleView: View {
                     .buttonStyle(.bordered)
                 }
                 ForEach(showPast ? season.races : season.upcomingRaces) { race in
-                    NavigationLink(value: race) { RaceRow(race: race, isNext: race.id == season.nextRace?.id) }
+                    NavigationLink { RaceWeekendView(race: race) } label: { RaceRow(race: race, isNext: race.id == season.nextRace?.id) }
                         .buttonStyle(.plain)
                 }
                 if !season.races.isEmpty && season.upcomingRaces.isEmpty && !showPast {
@@ -31,7 +31,6 @@ struct ScheduleView: View {
         }
         .background(Theme.background)
         .navigationTitle("Calendar \(season.season)")
-        .navigationDestination(for: Jolpica.Race.self) { RaceWeekendView(race: $0) }
         .refreshable { await season.load(force: true) }
     }
 }

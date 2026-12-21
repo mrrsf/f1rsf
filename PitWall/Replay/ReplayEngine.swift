@@ -94,6 +94,7 @@ final class ReplayEngine {
 
     func load() async {
         let sk = session.session_key
+        AppLog.add("replay", "Loading \(state.title) \(session.session_name) \(session.year) (session \(sk))")
         do {
             loadingText = "Loading drivers…"
             let drivers = try await OpenF1.drivers(session: sk)
@@ -163,6 +164,7 @@ final class ReplayEngine {
         } catch {
             loadingText = nil
             state.errorText = error.localizedDescription
+            AppLog.add("replay", "ERROR loading \(session.session_key): \(error.localizedDescription)")
         }
     }
 
@@ -192,6 +194,7 @@ final class ReplayEngine {
 
     func seek(to date: Date) {
         generation += 1
+        AppLog.add("replay", "Seek to \(Int(date.timeIntervalSince(startTime)))s")
         currentTime = min(max(date, startTime), endTime)
         positions.seek(to: currentTime)
         refresh()
@@ -230,6 +233,7 @@ final class ReplayEngine {
                 state.errorText = nil
             } catch {
                 state.errorText = "Car positions: \(error.localizedDescription)"
+                AppLog.add("replay", "ERROR car positions chunk \(i): \(error.localizedDescription)")
             }
             loadingChunks.remove(i)
         }
