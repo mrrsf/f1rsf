@@ -26,26 +26,53 @@ struct ReplaySurface: UIViewRepresentable {
 extension VideoClock {
     func startReplay(_ url: URL, at position: Double) {
         reset()
-        let item = AVPlayerItem(url: url)
-        let player = AVPlayer(playerItem: item)
-        player.allowsExternalPlayback = true
-        native = player
+        replaySource = url
+        resumeAt = position
+        native = AVPlayer()
         tick.buffering = true
-        AppLog.add("video", "Suzuka • starting native HLS")
-        if position > 0 && position.isFinite {
-            player.seek(to: CMTime(seconds: position, preferredTimescale: 600))
-        }
-        player.play()
+        videoStage = "Preparing replay…"
     }
 
     func observeReplay(_ player: AVPlayer) async -> Bool {
+        guard native === player, let source = replaySource else { return true }
+        if player.currentItem == nil {
+            replayBuffer?.stop()
+            let buffer = ReplayBuffer()
+            replayBuffer = buffer
+            let url: URL
+            do {
+                url = try await buffer.prepare(source, at: resumeAt) { [weak self] stage in
+                    guard let self, self.native === player else { return }
+                    self.videoStage = stage
+                    AppLog.add("video", stage)
+                }
+            } catch {
+                buffer.stop()
+                guard !Task.isCancelled, native === player else { return true }
+                AppLog.add("video", "Buffer failed code \((error as NSError).code), trying direct HLS")
+                url = source
+            }
+            guard native === player, !Task.isCancelled else { buffer.stop(); return true }
+            videoStage = "Starting video…"
+            let item = AVPlayerItem(url: url)
+            item.preferredForwardBufferDuration = 10
+            player.replaceCurrentItem(with: item)
+            if resumeAt > 0 && resumeAt.isFinite {
+                player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600), completionHandler: { _ in })
+            }
+            player.play()
+        }
         var stalled = 0
         var began = false
         var previous = -1.0
         while !Task.isCancelled, native === player, let item = player.currentItem {
             if item.status == .failed || player.status == .failed {
                 let error = (item.error ?? player.error) as NSError?
-                AppLog.add("video", "AVPlayer failed, code \(error?.code ?? 0), HTTP \(item.errorLog()?.events.last?.errorStatusCode ?? 0)")
+                let underlying = error?.userInfo[NSUnderlyingErrorKey] as? NSError
+                AppLog.add("video", "AVPlayer \(error?.domain ?? "unknown") \(error?.code ?? 0), cause \(underlying?.domain ?? "unknown") \(underlying?.code ?? 0)")
+                for event in item.errorLog()?.events.suffix(3) ?? [] {
+                    AppLog.add("video", "Media error \(event.errorDomain) \(event.errorStatusCode)")
+                }
                 return false
             }
             let time = player.currentTime().seconds
@@ -60,6 +87,7 @@ extension VideoClock {
             }
             if playing && current > 0 && !began {
                 began = true
+                videoStage = "Buffering video…"
                 AppLog.add("video", "Native playback started")
             }
             if !ready || waiting || (playing && previous == current) { stalled += 1 }

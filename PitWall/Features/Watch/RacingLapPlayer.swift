@@ -196,7 +196,7 @@ struct RacingLapPlayer: View {
                 ReplayBrowser(url: url, presented: $showSafari).ignoresSafeArea()
             }
         }
-        .onDisappear { clock.native?.pause() }
+        .onDisappear { if clock.native != nil { clock.reset() } }
         .onAppear { if forceMap { showMap = true } }
     }
 
@@ -222,7 +222,17 @@ struct RacingLapPlayer: View {
                             reset()
                         }
                     }
-                if clock.tick.buffering { ProgressView().allowsHitTesting(false) }
+                if clock.tick.buffering {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                        Text(clock.videoStage).font(.caption)
+                        Button("Use embedded player") {
+                            resumeTime = clock.tick.time
+                            webOnly = true
+                            reset()
+                        }.font(.caption)
+                    }
+                }
                 else if !clock.tick.running {
                     Button { clock.send("play") } label: {
                         Image(systemName: "play.circle.fill").font(.system(size: 48))

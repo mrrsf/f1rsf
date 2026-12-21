@@ -11,6 +11,10 @@ import AVKit
         var buffering = false
         var muted = false
     }
+    var replayBuffer: ReplayBuffer?
+    var replaySource: URL?
+    var resumeAt = 0.0
+    @Published var videoStage = ""
     @Published var native: AVPlayer?
     var pip: AVPictureInPictureController?
     var output: AVPlayerItemVideoOutput?
@@ -47,6 +51,10 @@ import AVKit
     var frame: WKFrameInfo?
 
     func reset() {
+        replayBuffer?.stop()
+        replayBuffer = nil
+        replaySource = nil
+        videoStage = ""
         native?.pause()
         native?.replaceCurrentItem(with: nil)
         pip = nil
