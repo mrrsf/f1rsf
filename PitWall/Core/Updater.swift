@@ -24,7 +24,17 @@ import SwiftUI
     func install() {
         let u = "itms-services://?action=download-manifest&url=" + (manifest.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? manifest)
         guard let url = URL(string: u) else { return }
-        UIApplication.shared.open(url)
+        AppLog.add("update", "Installing \(newVersion ?? "?")")
+        UIApplication.shared.open(url) { ok in
+            guard ok else { AppLog.add("update", "ERROR couldn't start the install"); return }
+            // iOS only replaces the app once it's no longer running: go to the Home Screen, then quit (same as Shir).
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                UIApplication.shared.perform(NSSelectorFromString("suspend"))
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                exit(0)
+            }
+        }
     }
 }
 
