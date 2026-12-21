@@ -49,6 +49,12 @@ extension VideoClock {
             } catch {
                 buffer.stop()
                 guard !Task.isCancelled, native === player else { return true }
+                let code = (error as NSError).code
+                if buffer.expired || [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet, NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost].contains(code) {
+                    startupFailure = buffer.stage + (buffer.expired || code == NSURLErrorTimedOut ? " timed out" : " connection failed")
+                    AppLog.add("video", "\(buffer.stage) startup stopped, budget expired \(buffer.expired), code \(code)")
+                    return false
+                }
                 AppLog.add("video", "Buffer failed code \((error as NSError).code), trying direct HLS")
                 url = source
             }

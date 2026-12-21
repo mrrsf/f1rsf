@@ -73,6 +73,9 @@ private final class NoReplayRedirects: NSObject, URLSessionTaskDelegate {
     private var cache = [Int: Data]()
     private var jobs = [Int: Task<Data, Error>]()
     private var stopped = false
+    private var preparing = true
+    private(set) var expired = false
+    private(set) var stage = "Playlist"
     private var listening = false
     private var failed = false
     private var focus = 0
@@ -80,8 +83,8 @@ private final class NoReplayRedirects: NSObject, URLSessionTaskDelegate {
 
     init() {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 25
-        config.timeoutIntervalForResource = 50
+        config.timeoutIntervalForRequest = 65
+        config.timeoutIntervalForResource = 90
         config.httpMaximumConnectionsPerHost = 6
         config.urlCache = nil
         session = URLSession(configuration: config, delegate: NoReplayRedirects(), delegateQueue: nil)
@@ -100,8 +103,14 @@ private final class NoReplayRedirects: NSObject, URLSessionTaskDelegate {
         for attempt in 1...2 {
             try Task.checkCancellation()
             guard !stopped else { throw CancellationError() }
+            let startup = preparing
+            let started = Date()
+            var request = URLRequest(url: url)
+            // Allow slow initial responses. During playback leave time for a retry
+            // before the 45 second AVPlayer stall watchdog intervenes.
+            request.timeoutInterval = startup ? 65 : 18
             do {
-                let (data, response) = try await session.data(from: url)
+                let (data, response) = try await session.data(for: request)
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                 guard code == 200 else {
                     AppLog.add("video", "\(stage) HTTP \(code)")
@@ -113,17 +122,28 @@ private final class NoReplayRedirects: NSObject, URLSessionTaskDelegate {
                 } else if data.count > 4_000_000 || !data.starts(with: "#EXTM3U".utf8) {
                     throw URLError(.cannotParseResponse)
                 }
+                if !media || startup {
+                    AppLog.add("video", "\(stage) received \(data.count) bytes in \(Int(Date().timeIntervalSince(started)))s")
+                }
                 return data
             } catch {
                 guard !stopped, !Task.isCancelled else { throw CancellationError() }
                 AppLog.add("video", "\(stage) attempt \(attempt), error \((error as NSError).code)")
                 if attempt == 2 { throw error }
+                AppLog.add("video", "Retrying \(stage)")
             }
         }
         throw URLError(.unknown)
     }
 
     func prepare(_ url: URL, at seconds: Double, progress: (String) -> Void) async throws -> URL {
+        let limit = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            guard let self, self.preparing, !self.stopped else { return }
+            self.expired = true
+            self.stop()
+        }
+        defer { preparing = false; limit.cancel() }
         progress("Loading race playlist…")
         let first = String(decoding: try await read(url, stage: "Playlist", media: false), as: UTF8.self)
         let text: String, base: URL
@@ -131,6 +151,7 @@ private final class NoReplayRedirects: NSObject, URLSessionTaskDelegate {
             guard let line = first.components(separatedBy: .newlines).first(where: { !$0.isEmpty && !$0.hasPrefix("#") }) else { throw URLError(.badURL) }
             base = try ReplayIndex.resolve(line, base: url)
             guard base.path.hasSuffix(".m3u8") else { throw URLError(.badURL) }
+            stage = "Video index"
             progress("Loading video index…")
             text = String(decoding: try await read(base, stage: "Video index", media: false), as: UTF8.self)
         } else { text = first; base = url }
@@ -138,6 +159,7 @@ private final class NoReplayRedirects: NSObject, URLSessionTaskDelegate {
         index = parsed
         let start = parsed.index(at: seconds)
         AppLog.add("video", "Index ready, \(parsed.segments.count) segments, starting at \(start)")
+        stage = "Opening video"
         progress("Buffering replay…")
         prefetch(start)
         _ = try await segment(start)

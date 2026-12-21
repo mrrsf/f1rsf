@@ -21,6 +21,7 @@ struct RacingLapPlayer: View {
     @State private var attempt = 0
     @State private var loading = true
     @State private var failed = false
+    @State private var failureTitle: String?
     @State private var browserRequired = false
     @State private var webOnly = false
     @State private var resumeTime = 0.0
@@ -209,7 +210,11 @@ struct RacingLapPlayer: View {
                         let ok = await clock.observeReplay(player)
                         guard !Task.isCancelled, clock.native === player, !ok else { return }
                         if clock.tick.time > 0 { resumeTime = clock.tick.time }
-                        if !nativeRetried {
+                        if let reason = clock.startupFailure {
+                            failureTitle = reason
+                            clock.reset()
+                            failed = true
+                        } else if !nativeRetried {
                             nativeRetried = true
                             AppLog.add("video", "Refreshing native replay at \(Int(resumeTime))s")
                             reset()
@@ -226,6 +231,9 @@ struct RacingLapPlayer: View {
                     VStack(spacing: 8) {
                         ProgressView()
                         Text(clock.videoStage).font(.caption)
+                        if player.currentItem == nil {
+                            StartupElapsed().id(clock.videoStage)
+                        }
                         Button("Use embedded player") {
                             resumeTime = clock.tick.time
                             webOnly = true
@@ -242,16 +250,26 @@ struct RacingLapPlayer: View {
             } else if let url = browserURL, browserRequired || failed {
                 ScrollView {
                     VStack(spacing: 10) {
-                        Text(browserRequired ? "Watch in Safari" : "Replay interrupted").font(.headline)
+                        Text(browserRequired ? "Watch in Safari" : (failureTitle ?? "Replay interrupted")).font(.headline)
+                        if failureTitle != nil {
+                            Button("Retry native video") {
+                                nativeRetried = false
+                                webOnly = false
+                                reset()
+                            }.buttonStyle(.borderedProminent).tint(.blue)
+                            Button("Use embedded player") { webOnly = true; reset() }.font(.footnote)
+                        }
                         Text("Safari may show ads and will pause map sync.")
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         Button("Open in Safari") { showSafari = true }.buttonStyle(.borderedProminent).tint(.blue)
                         Button("Open in default browser") { openURL(url) }.font(.footnote)
-                        Button(resumeTime > 0 ? "Resume in player" : "Retry in player") {
-                            nativeRetried = false
-                            webOnly = false
-                            reset()
-                        }.font(.footnote)
+                        if failureTitle == nil {
+                            Button(resumeTime > 0 ? "Resume in player" : "Retry in player") {
+                                nativeRetried = false
+                                webOnly = false
+                                reset()
+                            }.font(.footnote)
+                        }
                     }.padding(12).frame(maxWidth: .infinity)
                 }
             } else if players.indices.contains(backup), !failed {
@@ -321,6 +339,7 @@ struct RacingLapPlayer: View {
         reset()
     }
     private func reset() {
+        failureTitle = nil
         browserRequired = false
         clock.reset()
         loading = true
@@ -343,6 +362,19 @@ struct RacingLapPlayer: View {
                 backup = 0
                 reset()
             } else { failed = true; loading = false }
+        }
+    }
+}
+
+private struct StartupElapsed: View {
+    @State private var start = Date()
+    var body: some View {
+        TimelineView(.periodic(from: start, by: 1)) { context in
+            let elapsed = max(0, Int(context.date.timeIntervalSince(start)))
+            if elapsed >= 5 {
+                Text("Waiting for video host · \(elapsed)s")
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
         }
     }
 }

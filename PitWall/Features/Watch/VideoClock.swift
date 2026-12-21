@@ -13,6 +13,7 @@ import AVKit
     }
     var replayBuffer: ReplayBuffer?
     var replaySource: URL?
+    var startupFailure: String?
     var resumeAt = 0.0
     @Published var videoStage = ""
     @Published var native: AVPlayer?
@@ -54,6 +55,7 @@ import AVKit
         replayBuffer?.stop()
         replayBuffer = nil
         replaySource = nil
+        startupFailure = nil
         videoStage = ""
         native?.pause()
         native?.replaceCurrentItem(with: nil)
