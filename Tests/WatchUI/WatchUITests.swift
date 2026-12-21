@@ -28,9 +28,7 @@ final class WatchUITests: XCTestCase {
             throw XCTSkip("No replay listings reachable on the simulator")
         }
         race.tap()
-        let toggle = app.buttons["Map"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        toggle.tap()
+        if app.buttons["Map"].waitForExistence(timeout: 2) { app.buttons["Map"].tap() }
         XCTAssertTrue(app.buttons["Hide map"].waitForExistence(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }

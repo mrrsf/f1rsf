@@ -42,7 +42,18 @@ final class ReplayEngine {
     var startTime: Date
     var endTime: Date
     var loadingText: String? = "Loading session…"
-    var selectedDriver: String? { didSet { telemetryChunks = [:]; state.telemetry = [:] } }
+    var selectedDriver: String? {
+        didSet {
+            guard oldValue != selectedDriver else { return }
+            selectionID += 1
+            telemetryChunks.removeAll()
+            loadingTelemetry.removeAll()
+            retryTelemetry = nil
+            updateTelemetry()
+        }
+    }
+    @ObservationIgnored private var selectionID = 0
+    @ObservationIgnored private var retryTelemetry: Date?
 
     @ObservationIgnored let positions: ReplayPositions
     @ObservationIgnored private var tickTask: Task<Void, Never>?
@@ -222,17 +233,48 @@ final class ReplayEngine {
             }
             loadingChunks.remove(i)
         }
-        if let d = selectedDriver, let n = Int(d) { await ensureTelemetry(driver: n, around: t) }
+
     }
 
-    private func ensureTelemetry(driver: Int, around t: Date) async {
-        let key = Int(t.timeIntervalSince(startTime) / 60)
-        guard telemetryChunks[key] == nil, !loadingTelemetry.contains(key) else { return }
-        loadingTelemetry.insert(key)
-        defer { loadingTelemetry.remove(key) }
-        let from = startTime.addingTimeInterval(Double(key) * 60)
-        if let data = try? await OpenF1.carData(session: session.session_key, driver: driver, from: from, to: from.addingTimeInterval(61)) {
-            telemetryChunks[key] = TimeSeries(data.compactMap { c in OpenF1.date(c.date).map { ($0, c) } })
+    private func updateTelemetry() {
+        guard let d = selectedDriver, let driver = Int(d) else {
+            state.telemetry = [:]
+            state.hasTelemetry = false
+            return
+        }
+        let key = Int(currentTime.timeIntervalSince(startTime) / 60)
+        if let series = telemetryChunks[key], let i = series.index(atOrBefore: currentTime),
+           currentTime.timeIntervalSinceReferenceDate - series.times[i] < 2 {
+            let c = series.values[i]
+            state.telemetry = [d: CarTelemetry(speed: c.speed ?? -1, rpm: c.rpm ?? 0,
+                        gear: c.n_gear ?? -1, throttle: c.throttle ?? -1, brake: c.brake ?? -1,
+                        drsOpen: (c.drs ?? 0) >= 10)]
+            state.hasTelemetry = true
+        } else {
+            state.telemetry = [:]
+            state.hasTelemetry = false
+        }
+        guard telemetryChunks[key] == nil, retryTelemetry.map({ $0 <= Date() }) ?? true,
+              loadingTelemetry.insert(key).inserted else { return }
+        let request = selectionID
+        let from = startTime.addingTimeInterval(Double(key) * 60 - 1)
+        Task { [weak self] in
+            guard let self, request == selectionID else { return }
+            do {
+                let data = try await OpenF1.carData(session: session.session_key, driver: driver,
+                                                     from: from, to: from.addingTimeInterval(62))
+                guard request == selectionID else { return }
+                loadingTelemetry.remove(key)
+                telemetryChunks[key] = TimeSeries(data.compactMap { c in
+                    guard c.driver_number == driver, let date = OpenF1.date(c.date) else { return nil }
+                    return (date, c)
+                })
+                updateTelemetry()
+            } catch {
+                guard request == selectionID else { return }
+                loadingTelemetry.remove(key)
+                retryTelemetry = Date().addingTimeInterval(8)
+            }
         }
     }
 
@@ -307,15 +349,7 @@ final class ReplayEngine {
         state.clockRemaining = endTime.timeIntervalSince(t)
         state.clockRunning = false
 
-        if let d = selectedDriver {
-            let key = Int(t.timeIntervalSince(startTime) / 60)
-            if let c = telemetryChunks[key]?.latest(at: t) {
-                state.telemetry = [d: CarTelemetry(speed: c.speed ?? 0, rpm: c.rpm ?? 0, gear: c.n_gear ?? 0,
-                                                   throttle: c.throttle ?? 0, brake: (c.brake ?? 0) > 0 ? 100 : 0,
-                                                   drsOpen: (c.drs ?? 0) >= 10)]
-                state.hasTelemetry = true
-            }
-        }
+        updateTelemetry()
     }
 
     static func flag(from messages: ArraySlice<OpenF1.RaceControl>) -> TrackFlag {

@@ -40,6 +40,9 @@ struct OfficialMapPane: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let state = currentState, let number = selected {
+                DriverReadout(state: state, number: number, automatic: false) { selected = nil }
+            }
             if !isLive, let engine, engine.loadingText == nil { replayBar(engine) }
         }
         .background(Theme.background)
@@ -47,6 +50,8 @@ struct OfficialMapPane: View {
             if season.liveSession != nil { live.start(token: settings.usableF1TVToken); return }
             await loadSessions()
         }
+        .onChange(of: selected) { _, value in engine?.selectedDriver = isLive ? nil : value }
+        .onChange(of: isLive) { _, _ in selected = nil }
         .onDisappear { engine?.pause() }
     }
 
@@ -123,6 +128,7 @@ struct OfficialMapPane: View {
         guard let s else { problem = "No sessions to show yet."; return }
         engine?.pause()
         problem = nil
+        selected = nil
         chosen = s
         let e = ReplayEngine(session: s)
         engine = e

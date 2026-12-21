@@ -20,9 +20,9 @@ jobs:
           set -eo pipefail
           ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next((d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in v if d["name"].startswith("iPhone")), ""))')
           test -n "$ID" || { echo "No iPhone simulator installed"; exit 1; }
+          brew install xcodegen
           xcrun simctl bootstatus "$ID" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
           BOOT_PID=$!
-          brew install xcodegen
           cat >> project.yml <<'SPEC'
 
             WatchUITests:

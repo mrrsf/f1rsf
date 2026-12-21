@@ -3,13 +3,16 @@ import WebKit
 
 struct RacingLapPlayer: View {
     let row: RacingLap.Session
-    @State private var showMap: Bool
+    @AppStorage("pitwall.player.showMap") private var showMap = true
+    @State private var dragDown: CGFloat = 0
+    @State private var immersive = false
+    @State private var chrome = true
+    let forceMap: Bool
     init(row: RacingLap.Session, showMap: Bool = false) {
         self.row = row
-        _showMap = State(initialValue: showMap)
+        forceMap = showMap
     }
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.verticalSizeClass) private var height
     @StateObject private var clock = VideoClock()
     @State private var selection: Int?
     @State private var backup = 0
@@ -21,55 +24,117 @@ struct RacingLapPlayer: View {
     private var index: Int { selection ?? feeds.firstIndex { $0.name.lowercased().replacingOccurrences(of: " ", with: "") == "f1tv" } ?? 0 }
     private var players: [URL] { feeds.indices.contains(index) ? feeds[index].players : [] }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("Done") { dismiss() }
-                Spacer()
-                Button { showMap.toggle() } label: {
-                    Label(showMap ? "Hide map" : "Map", systemImage: showMap ? "map.fill" : "map")
-                        .font(.subheadline.bold())
+    private func rotate(_ portrait: Bool) {
+        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: portrait ? .portrait : .landscapeRight)) { _ in }
+    }
+
+    private func close() {
+        if immersive { rotate(true) }
+        dismiss()
+    }
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            Button { close() } label: { Image(systemName: "chevron.down").frame(width: 38, height: 44) }
+                .accessibilityLabel("Done")
+            VStack(spacing: 2) {
+                Capsule().fill(.white.opacity(0.35)).frame(width: 32, height: 4)
+                Text(row.weekend.replacingOccurrences(of: " Grand Prix", with: ""))
+                    .font(.subheadline.bold()).lineLimit(1)
+                Text(row.session).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(maxWidth: .infinity)
+            Button { showMap.toggle() } label: {
+                Image(systemName: showMap ? "map.fill" : "map").frame(width: 38, height: 44)
+            }.accessibilityLabel(showMap ? "Hide map" : "Map")
+            AirPlayButton().frame(width: 38, height: 44)
+            Button {
+                chrome = true
+                immersive = true
+                rotate(false)
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 38, height: 44)
+            }.accessibilityLabel("Full screen")
+            Menu {
+                ForEach(feeds.indices, id: \.self) { i in
+                    Button { choose(i) } label: {
+                        Label(feeds[i].name, systemImage: index == i ? "checkmark" : "waveform")
+                    }
                 }
-                Spacer()
-                Menu {
-                    ForEach(feeds.indices, id: \.self) { i in
-                        Button { choose(i) } label: {
-                            Label(feeds[i].name, systemImage: index == i ? "checkmark" : "waveform")
+                if players.count > 1 {
+                    Button("Switch server") { backup = (backup + 1) % players.count; reset() }
+                }
+                Button("Reload video") { reset() }
+            } label: { Image(systemName: "ellipsis.circle").frame(width: 38, height: 44) }
+                .accessibilityLabel("Feed")
+        }
+        .font(.title3).padding(.horizontal, 6).contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 15)
+            .onChanged { dragDown = max(0, $0.translation.height) }
+            .onEnded { v in
+                if v.translation.height > 115 { close() }
+                else { withAnimation(.snappy) { dragDown = 0 } }
+            })
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = geo.size.width > geo.size.height
+            let split = !immersive && showMap
+            let width = geo.size.width * (side && split ? 0.56 : 1)
+            let available = geo.size.height * (!side && split ? 0.5 : 1)
+            let layout = side ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                VStack(spacing: 0) {
+                    if !immersive { header }
+                    picture.frame(width: width, height: max(1, min(width * 9 / 16, available - (immersive ? 0 : 124))))
+                        .overlay {
+                            if immersive && clock.tick.running {
+                                Color.clear.contentShape(Rectangle()).onTapGesture { chrome.toggle() }
+                            }
+                        }
+                        .overlay(alignment: .topLeading) {
+                            if immersive && (chrome || !clock.tick.running) {
+                                Button {
+                                    immersive = false
+                                    rotate(true)
+                                } label: {
+                                    Image(systemName: "arrow.down.right.and.arrow.up.left").padding(12).background(.ultraThinMaterial, in: Circle())
+                                }.padding(8).accessibilityLabel("Exit full screen")
+                            }
+                        }
+                        .overlay(alignment: .bottom) {
+                            if immersive && (chrome || !clock.tick.running) {
+                                TransportBar(clock: clock, live: row.isLive)
+                            }
+                        }
+                    if !immersive {
+                        TransportBar(clock: clock, live: row.isLive)
+                        if !side && !split && !feeds.isEmpty {
+                            Picker("Commentary", selection: Binding(get: { index }, set: { choose($0) })) {
+                                ForEach(feeds.indices, id: \.self) { i in Text(feeds[i].name).tag(i) }
+                            }.pickerStyle(.segmented).padding()
                         }
                     }
-                    if players.count > 1 {
-                        Button("Switch server") { backup = (backup + 1) % players.count; reset() }
-                    }
-                    Button("Reload video") { reset() }
-                } label: { Label("Feed", systemImage: "waveform") }
-            }.padding(.horizontal).frame(minHeight: 44)
-            if height != .compact && !showMap {
-                Text(row.title).font(.headline).lineLimit(1).padding(.bottom, 6)
-            }
-            GeometryReader { geo in
-                let side = geo.size.width > geo.size.height && geo.size.width >= 560
-                let layout = side ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-                let width = geo.size.width * (side && showMap ? 0.56 : 1)
-                let available = geo.size.height * (showMap && !side ? 0.46 : 1)
-                layout {
-                    VStack(spacing: 0) {
-                        picture.frame(width: width, height: max(1, min(width * 9 / 16, available - 78)))
-                        TransportBar(clock: clock, live: row.isLive)
-                    }.frame(width: width)
-                    if showMap { BroadcastMap(row: row, clock: clock, feed: feeds.indices.contains(index) ? feeds[index].name : "") }
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
+                .frame(width: width, height: available, alignment: !side && split ? .top : .center)
+                if showMap {
+                    BroadcastMap(row: row, clock: clock, feed: feeds.indices.contains(index) ? feeds[index].name : "")
+                        .frame(width: immersive ? max(240, geo.size.width * 0.44) : geo.size.width - (side ? width : 0),
+                               height: immersive ? geo.size.height : geo.size.height - (side ? 0 : available))
+                        .frame(width: immersive ? 0 : nil, height: immersive ? 0 : nil)
+                        .clipped().opacity(immersive ? 0 : 1).accessibilityHidden(immersive)
+                }
             }
-            if !showMap && height != .compact && !feeds.isEmpty {
-                Picker("Commentary", selection: Binding(get: { index }, set: { choose($0) })) {
-                    ForEach(feeds.indices, id: \.self) { i in Text(feeds[i].name).tag(i) }
-                }.pickerStyle(.segmented).padding()
-                Text("Switching feeds restarts the player.").font(.caption).foregroundStyle(.secondary)
-            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .statusBarHidden(side)
+            .persistentSystemOverlays(side ? .hidden : .automatic)
         }
+        .offset(y: dragDown)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .tint(.white)
+        .onAppear { if forceMap { showMap = true } }
     }
 
     private var picture: some View {
@@ -131,6 +196,7 @@ private struct LapFrame: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
+        config.allowsAirPlayForMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
         config.preferences.isElementFullscreenEnabled = true
         config.mediaTypesRequiringUserActionForPlayback = []

@@ -14,6 +14,11 @@ struct BroadcastMap: View {
     @State private var selected: String?
     @State private var problem: String?
     @State private var retry = 0
+    @State private var showTower = false
+    @AppStorage("pitwall.watch.captionAssist") private var autoRead = false
+    @State private var captionDriver: String?
+    @State private var noCaptions = false
+    @State private var automaticOffset: Double?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +32,7 @@ struct BroadcastMap: View {
             } else if let engine, engine.loadingText == nil {
                 map(engine.state)
                 HStack {
-                    Label("Video sync", systemImage: "link").font(.caption.bold())
+                    Text(automaticOffset == nil ? "Video sync" : "Auto sync").font(.caption.bold())
                     Spacer()
                     Menu {
                         ForEach([-60,-10,-1,1,10,60], id: \.self) { step in
@@ -64,6 +69,9 @@ struct BroadcastMap: View {
             follow(force: true)
         }
         .onChange(of: clock.tick) { _, _ in follow() }
+        .onChange(of: activeDriver) { _, driver in engine?.selectedDriver = driver }
+        .onChange(of: selected) { _, driver in if driver != nil { captionDriver = nil } }
+        .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
         .onDisappear { engine?.pause() }
         .onChange(of: phase) { _, value in
             if value == .background { engine?.pause() }
@@ -72,6 +80,7 @@ struct BroadcastMap: View {
     }
 
     private func change(_ value: Double) {
+        automaticOffset = nil
         adjustment = value
         UserDefaults.standard.set(value, forKey: syncKey)
         follow(force: true)
@@ -80,7 +89,7 @@ struct BroadcastMap: View {
     private func follow(force: Bool = false) {
         guard let engine, engine.loadingText == nil, problem == nil else { return }
         let tick = clock.tick
-        let target = row.mapTime(video: tick.time, offset: row.initialOffset + adjustment,
+        let target = row.mapTime(video: tick.time, offset: (automaticOffset ?? row.initialOffset) + adjustment,
                                  start: engine.startTime, end: engine.endTime)
         let moving = tick.running && target > engine.startTime && target < engine.endTime
         if !moving && engine.isPlaying { engine.pause() }
@@ -91,14 +100,38 @@ struct BroadcastMap: View {
     }
 
     private func map(_ state: SessionState) -> some View {
-        TrackMapView(state: state, selected: $selected, favoriteCode: settings.favoriteDriverCode)
-            .clipped()
-            .overlay(alignment: .topLeading) {
-                HStack {
-                    Text(state.positionsAreExact ? "GPS" : "Estimated")
-                    if let lap = state.currentLap { Text("Lap \(lap)") }
-                }.font(.caption2.bold()).padding(6).background(.thinMaterial, in: Capsule()).padding(6)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(state.positionsAreExact ? "GPS" : "Estimated").font(.caption2.bold())
+                if let lap = state.currentLap { Text("Lap \(lap)").font(.caption.bold()) }
+                Spacer(minLength: 0)
+                Button {
+                    autoRead.toggle()
+                    noCaptions = false
+                    if !autoRead { captionDriver = nil }
+                } label: {
+                    Label(autoRead && noCaptions ? "No text" : "Auto", systemImage: autoRead ? "text.viewfinder" : "viewfinder")
+                        .foregroundStyle(autoRead ? Theme.green : .secondary)
+                        .font(.caption.bold())
+                }.accessibilityHint("Read broadcast captions on device for driver and timing cues")
+                Picker("View", selection: $showTower) {
+                    Image(systemName: "map").accessibilityLabel("Track map").tag(false)
+                    Image(systemName: "list.number").accessibilityLabel("Timing tower").tag(true)
+                }.pickerStyle(.segmented).frame(width: 90)
+            }.padding(.horizontal, 10).padding(.vertical, 4).background(Theme.card)
+            if showTower {
+                TimingTowerView(state: state, selected: $selected, wide: false, favoriteCode: settings.favoriteDriverCode)
+            } else {
+                TrackMapView(state: state, selected: $selected, favoriteCode: settings.favoriteDriverCode,
+                             broadcastDriver: captionDriver).clipped()
             }
+            if let number = activeDriver {
+                DriverReadout(state: state, number: number, automatic: selected == nil) {
+                    selected = nil
+                    captionDriver = nil
+                }
+            }
+        }
     }
 
     @MainActor private func load() async {
@@ -116,6 +149,7 @@ struct BroadcastMap: View {
             let replay = ReplayEngine(session: match)
             engine = replay
             await replay.load()
+            replay.selectedDriver = activeDriver
             guard !Task.isCancelled else { replay.pause(); return }
             if replay.state.errorText != nil || replay.state.circuit == nil {
                 problem = "Couldn’t load the track map. Video is still available."
@@ -160,5 +194,52 @@ struct SessionVideoButton: View {
                 if playing == nil { message = "No English F1 broadcast is live right now." }
             }
         } catch { message = "Couldn’t check coverage. Please try again." }
+    }
+}
+
+extension BroadcastMap {
+    private var timing: SessionState? { row.isLive ? live.state : engine?.state }
+    private var activeDriver: String? { selected ?? captionDriver }
+
+    @MainActor private func readCaptions() async {
+        captionDriver = nil
+        automaticOffset = nil
+        guard autoRead else { return }
+        var align = CueAlignment()
+        var empty = 0
+        var lastMatch = Date.distantPast
+        var lastVideo = -1.0
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .milliseconds(1800)) } catch { return }
+            guard phase == .active, clock.tick.running, let web = clock.web, let state = timing else { continue }
+            let video = clock.tick.time
+            if !row.isLive && (video < lastVideo || video-lastVideo > 6) {
+                captionDriver = nil
+                align = CueAlignment()
+            }
+            lastVideo = video
+            let cue = await CaptionReader.read(web)
+            guard !Task.isCancelled, abs(clock.tick.time-video) < 5 else { continue }
+            if let cue, !cue.caption.isEmpty || cue.remaining != nil || cue.lap != nil {
+                empty = 0
+                if let number = cue.driver(in: state.drivers.mapValues(\.fullName)), selected == nil {
+                    captionDriver = number
+                    lastMatch = Date()
+                }
+                if let engine, let origin = row.timestamp, engine.loadingText == nil,
+                   let offset = align.correction(cue, video: video, practice: row.type?.hasPrefix("fp") == true,
+                       lapTime: { engine.lapStart($0)?.timeIntervalSince(origin) }),
+                   abs(offset) < 5400, adjustment == 0,
+                   abs(offset - (automaticOffset ?? row.initialOffset)) > 2 {
+                    automaticOffset = offset
+                    follow(force: true)
+                }
+            } else { empty += 1 }
+            if Date().timeIntervalSince(lastMatch) > 4 { captionDriver = nil }
+            if empty >= 8 {
+                noCaptions = true
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            } else { noCaptions = false }
+        }
     }
 }

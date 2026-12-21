@@ -60,3 +60,9 @@ Personal F1 iPhone app for Raphael. Native SwiftUI, iOS 17+, built with the iOS 
 ## Ideas not done
 
 Live Activities and widgets (each extension needs its own provisioning), sprint points in the title chart, smarter mini-sector spacing for the estimated map, and an iPad sidebar layout.
+
+## Watch, driver telemetry and broadcast cues
+
+RacingLap uses a persistent split-view preference, native transport controls, AirPlay, fullscreen, header swipe dismissal, and a map/tower switch. Select a driver on the map or tower to pin their telemetry. OpenF1 brake is binary. Invalid pedal data is shown as a dash. Live car data requires a working telemetry feed.
+
+Auto is an optional local Vision reader on the RacingLap pane. It samples visible captions during playback without saving frames. A recognised surname briefly highlights the driver unless another driver is pinned. Replay offsets use a confirmed lap change or a rolling one-hour practice countdown. User adjustments override corrections. WebKit may return blank frames. No face recognition or camera ID feed is used. Live timing remains independent of video delay.

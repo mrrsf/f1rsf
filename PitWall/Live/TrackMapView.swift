@@ -6,6 +6,7 @@ struct TrackMapView: View {
     @Binding var selected: String?
     var favoriteCode: String?
     var showLabels = true
+    var broadcastDriver: String? = nil
 
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -131,17 +132,22 @@ struct TrackMapView: View {
             let driver = state.drivers[num]
             let color = driver?.color ?? .gray
             let isSel = selected == num
+            let onAir = selected == nil && broadcastDriver == num
             let isFav = favoriteCode != nil && driver?.tla == favoriteCode
             let dim = selected != nil && !isSel
             let rr = isSel ? r * 1.35 : r
             let dot = Path(ellipseIn: CGRect(x: p.x - rr, y: p.y - rr, width: rr * 2, height: rr * 2))
+            if onAir {
+                g.stroke(Path(ellipseIn: dot.boundingRect.insetBy(dx: -4, dy: -4)),
+                         with: .color(.white.opacity(0.85)), lineWidth: 1.7)
+            }
             if isSel || isFav {
                 let halo = Path(ellipseIn: CGRect(x: p.x - rr - 5, y: p.y - rr - 5, width: (rr + 5) * 2, height: (rr + 5) * 2))
                 g.fill(halo, with: .color(color.opacity(0.35)))
             }
             g.fill(dot, with: .color(color.opacity(dim ? 0.35 : 1)))
             g.stroke(dot, with: .color(.black.opacity(0.7)), lineWidth: 1.5)
-            let showThis = isSel || isFav || (!dim && (!crowded || (order[num] ?? 99) <= 3))
+            let showThis = onAir || isSel || isFav || (!dim && (!crowded || (order[num] ?? 99) <= 3))
             if showLabels, let tla = driver?.tla, showThis {
                 let label = Text(tla).font(.system(size: isSel ? 12 : 10, weight: .heavy, design: .rounded)).foregroundColor(.white)
                 let resolved = g.resolve(label)
