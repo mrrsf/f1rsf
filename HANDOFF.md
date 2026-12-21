@@ -27,9 +27,11 @@ Personal F1 iPhone app for Raphael. Native SwiftUI, iOS 17+, built with the iOS 
 - **Home:** live or next-session countdown hero, favourite driver card, last race podium, top 5, quick links.
 - **Calendar:** local times, countdowns, sprint tags. Each weekend page has an Open-Meteo forecast (within 14 days), results (race, sprint, qualifying), a MapKit circuit map, and a "Replay this race" link.
 - **Standings, results, drivers, teams:** driver and team standings with a title-fight chart (race points only), and driver and team pages with stats, charts and race-by-race results.
-- **Watch:** official broadcaster links by country, F1 TV and YouTube highlights. No streams are built in, because free ones are pirated (Raphael asked for free streams; he was told this).
+- **Watch:** RacingLap native archive, English live listings and embedded player. Use Watch → Browse replays → All sessions for qualifying and practice. The API can change independently of Pit Wall. See VIDEO_PROVIDER_RESEARCH.md.
+- **Other video:** event/session/country-aware free provider registry; English-commentary requirement; in-app Plex F1 Channel page for scheduled US full-race reruns; documented YouTube iframe players for Formula 1 and Sky Sports F1 highlights; official broadcaster links and F1 TV outbound link. F1 TV playback stays in its official app/site because its terms prohibit embedding the service in another app. Provider findings and runtime limits are in `VIDEO_PROVIDER_RESEARCH.md`.
 - **Settings:** country, favourite team and driver, notifications (lead time, practice sessions, result alerts), spoiler-free mode, °F, optional F1 TV sign-in, run setup again.
 - **Onboarding:** welcome, then country, favourite team, favourite driver and alerts. Raphael asked for these questions in-app.
+- **Video playback validation:** source research and registry logic were checked locally. There is no Xcode or iOS Simulator on the Linux development host, so the WKWebView players have not been exercised on a real iPhone; full-screen, audio track, orientation and stream start remain unverified.
 - **Notifications:** local session reminders (at most 50 pending), and a background refresh (`com.rsf.pitwall.refresh`) that posts the race winner once.
 
 ## Data and its limits
@@ -52,7 +54,7 @@ Personal F1 iPhone app for Raphael. Native SwiftUI, iOS 17+, built with the iOS 
 - `PitWall/Core`: `HTTP` (cache, throttle), `Jolpica`, `OpenF1`, `JSONValue` (live-feed deep merge), `AppSettings`, `SeasonStore`, `Notifications`, `Theme`.
 - `PitWall/Live`: `SignalRClient` (LiveTimingClient), `LiveTimingStore` (parser and position providers), `SessionState`, `SessionModels`, `CircuitLoader`, `TrackMapView`, `TimingTowerView`, `SessionPanels`, `SessionScreen` (switches layout at 600 pt and 900 pt), `LiveTab`.
 - `PitWall/Replay`: `ReplayEngine` (time series, chunked location loading), `ReplayViews`.
-- `PitWall/Features`: Home, Schedule, Standings, Results, Drivers, Telemetry, Watch, Settings (plus the F1 TV login), Onboarding.
+- `PitWall/Features`: Home, Schedule, Standings, Results, Drivers, Telemetry, Watch (`VideoProviderRegistry`, `ProviderWebPlayer`, `OfficialF1VideoEmbed`), Settings (plus the F1 TV login), Onboarding.
 - **Assets:** `Assets.xcassets` (generated icon), `install/` (Firebase config), `scripts/install_page.sh`.
 
 ## Ideas not done

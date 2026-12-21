@@ -17,7 +17,7 @@ A personal Formula 1 app for iPhone (SwiftUI, iOS 17+), built for normal iPhones
 - **Results** (race, sprint, qualifying), **standings** with a title-fight chart, **driver and team pages** with season stats and charts.
 - **Notifications**: session reminders and a race result alert, all local to the phone.
 - **Spoiler-free mode** blurs results until you tap.
-- **Where to watch**: official broadcasters for your country. The app doesn't play race video, because unofficial streams are pirated.
+- **Where to watch**: RacingLap live listings and searchable session replays with English feed selection, race/session-aware free provider selection, an in-app Plex F1 Channel player for scheduled full race reruns in the US, and embedded Formula 1 and Sky Sports F1 YouTube highlights. Live and replay choices require English commentary; regional free services with non-English commentary are not offered as English options. F1 TV remains an official outbound link because its terms prohibit framing. See [the provider investigation](VIDEO_PROVIDER_RESEARCH.md) for coverage, restrictions and test limits.
 - **Setup screen** on first launch: country, favourite team and favourite driver. Your driver's dot glows on the map and gets a star everywhere.
 
 ## Layout on different iPhones
@@ -53,6 +53,6 @@ To build on a Mac instead: `brew install xcodegen && xcodegen generate`, open `P
 - `PitWall/Live`: SignalR client, live timing parser, estimated and GPS position providers, track map, timing tower, session screen
 - `PitWall/Replay`: OpenF1 replay engine and screens
 - `PitWall/Core`: HTTP with rate limiting and caching, API models, settings, notifications, theme
-- `PitWall/Features`: home, calendar, standings, results, drivers, telemetry, watch, settings, onboarding
+- `PitWall/Features`: home, calendar, standings, results, drivers, telemetry, watch (provider registry and WKWebView video players), settings, onboarding
 
 Personal, non-commercial project. Not affiliated with Formula 1. F1 and Formula 1 are trademarks of Formula One Licensing B.V.

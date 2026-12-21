@@ -1,0 +1,75 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+struct RacingLap: Decodable {
+    struct Series: Decodable { let key: String }
+    struct Feed: Decodable {
+        let name: String
+        let language, embed, opens: String?
+        let onboard: Bool?
+        let backups: [String]?
+
+        var players: [URL] {
+            ([embed].compactMap { $0 } + (backups ?? [])).compactMap { value in
+                guard let url = URL(string: value), url.scheme == "https",
+                      url.host == "weellz.live", url.user == nil, url.password == nil,
+                      url.port == nil else { return nil }
+                return url
+            }
+        }
+    }
+
+    struct Session: Decodable, Identifiable {
+        let id, weekend, session: String
+        let series: Series
+        let type, date, start, state: String?
+        let year: Int?
+        let feeds, channels: [Feed]?
+        var title: String { "\(weekend) · \(session)" }
+        var isLive: Bool { state == "live" }
+        var timestamp: Date? { RacingLap.time(date ?? start) }
+
+        func english(at now: Date = Date()) -> [Feed] {
+            (channels ?? feeds ?? []).filter {
+                $0.language?.lowercased() == "en" && $0.onboard != true &&
+                (RacingLap.time($0.opens) ?? .distantPast) <= now && !$0.players.isEmpty
+            }
+        }
+
+        func matches(_ kind: String, _ when: Date?) -> Bool {
+            guard let when, let timestamp, kind == type else { return false }
+            return abs(timestamp.timeIntervalSince(when)) < 12 * 3600
+        }
+    }
+
+    let generated: String
+    let refresh: Int
+    let events, replays: [Session]?
+
+    static func time(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        return try? Date(value, strategy: .iso8601)
+    }
+
+    func available(live: Bool, now: Date = Date()) throws -> [Session] {
+        guard let rows = live ? events : replays else { throw URLError(.cannotParseResponse) }
+        if live {
+            guard let stamp = Self.time(generated), abs(now.timeIntervalSince(stamp)) < 120
+            else { throw URLError(.resourceUnavailable) }
+        }
+        return rows.filter {
+            $0.series.key == "f1" && (live ? $0.isLive : $0.date != nil) && !$0.english(at: now).isEmpty
+        }.sorted { ($0.date ?? "") > ($1.date ?? "") }
+    }
+
+    static func fetch(live: Bool) async throws -> RacingLap {
+        let path = live ? "streams" : "replays"
+        let url = URL(string: "https://racinglap.net/api/v1/\(path).json")!
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode(Self.self, from: data)
+    }
+}
