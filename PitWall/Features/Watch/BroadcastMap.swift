@@ -17,7 +17,10 @@ struct BroadcastMap: View {
     @State private var retry = 0
     @State private var showTower = false
     @AppStorage("pitwall.watch.captionAssist") private var autoRead = false
+    @AppStorage("pitwall.watch.listen") private var listen = true
+    @StateObject private var ear = CommentaryEar()
     @State private var captionDriver: String?
+    @State private var blind = false
     @State private var noCaptions = false
     @State private var cooling = false
     @State private var automaticOffset: Double?
@@ -76,6 +79,12 @@ struct BroadcastMap: View {
         .onChange(of: activeDriver) { _, driver in engine?.selectedDriver = driver }
         .onChange(of: selected) { _, driver in if driver != nil { captionDriver = nil } }
         .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
+        .task(id: "\(autoRead)-\(listen)") {
+            guard autoRead, listen else { return }
+            await ear.run(clock: clock,
+                          wanted: { selected == nil && !clock.mapHidden && phase == .active && ProcessInfo.processInfo.thermalState != .critical },
+                          drivers: { timing?.drivers.mapValues(\.fullName) ?? [:] })
+        }
         .onDisappear { engine?.pause() }
         .onChange(of: phase) { _, value in
             if value == .background { engine?.pause() }
@@ -114,25 +123,41 @@ struct BroadcastMap: View {
                     noCaptions = false
                     if !autoRead { captionDriver = nil }
                 } label: {
-                    Label(autoRead && cooling ? "Cooling" : autoRead && noCaptions ? "No text" : "Auto", systemImage: autoRead ? "text.viewfinder" : "viewfinder")
+                    Label(autoLabel, systemImage: autoRead ? "text.viewfinder" : "viewfinder")
                         .foregroundStyle(autoRead ? Theme.green : .secondary)
                         .font(.caption.bold())
-                }.accessibilityHint("Read broadcast captions on device for driver and timing cues")
+                }.accessibilityHint("Highlight drivers from broadcast captions and commentary, on device")
+                if autoRead {
+                    Button {
+                        if listen && ear.status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        } else { listen.toggle() }
+                    } label: {
+                        Image(systemName: listen && ear.status != .denied ? "ear.fill" : "ear")
+                            .foregroundStyle(ear.status == .listening ? Theme.green : .secondary)
+                            .font(.caption.bold()).frame(width: 28, height: 28)
+                    }.accessibilityLabel(listen ? "Stop listening to commentary" : "Listen to commentary")
+                }
                 Picker("View", selection: $showTower) {
                     Image(systemName: "map").accessibilityLabel("Track map").tag(false)
                     Image(systemName: "list.number").accessibilityLabel("Timing tower").tag(true)
                 }.pickerStyle(.segmented).frame(width: 90)
             }.padding(.horizontal, 10).padding(.vertical, 4).background(Theme.card)
+            if autoRead, listen, let note = earNote {
+                Text(note).font(.caption2).foregroundStyle(Theme.secondaryText)
+                    .frame(maxWidth: .infinity).padding(.vertical, 3).background(Theme.card)
+            }
             if showTower {
                 TimingTowerView(state: state, selected: $selected, wide: false, favoriteCode: settings.favoriteDriverCode)
             } else {
                 TrackMapView(state: state, selected: $selected, favoriteCode: settings.favoriteDriverCode,
-                             broadcastDriver: captionDriver).clipped()
+                             broadcastDriver: captionDriver ?? ear.driver).clipped()
             }
             if let number = activeDriver {
-                DriverReadout(state: state, number: number, automatic: selected == nil) {
+                DriverReadout(state: state, number: number, source: selected != nil ? "PINNED" : captionDriver != nil ? "ON TV" : "MENTIONED") {
                     selected = nil
                     captionDriver = nil
+                    ear.clear()
                 }
             }
         }
@@ -209,7 +234,22 @@ struct SessionVideoButton: View {
 
 extension BroadcastMap {
     private var timing: SessionState? { row.isLive ? live.state : engine?.state }
-    private var activeDriver: String? { selected ?? captionDriver }
+    private var activeDriver: String? { selected ?? captionDriver ?? ear.driver }
+    private var autoLabel: String {
+        guard autoRead else { return "Auto" }
+        if cooling { return "Cooling" }
+        if !noCaptions { return "Auto" }
+        if ear.status == .listening { return "Listening" }
+        return blind ? "No picture" : "No captions"
+    }
+    private var earNote: String? {
+        switch ear.status {
+        case .headphones: "Can’t hear commentary through headphones"
+        case .denied: "Tap the ear to allow microphone and speech access"
+        case .unavailable: "Commentary listening isn’t available right now"
+        case .off, .listening: nil
+        }
+    }
 
     @MainActor private func readCaptions() async {
         captionDriver = nil
@@ -239,6 +279,10 @@ extension BroadcastMap {
             lastVideo = video
             let began = Date()
             let cue = await CaptionReader.read(clock)
+            if blind != CaptionReader.blind {
+                blind = CaptionReader.blind
+                AppLog.add("captions", blind ? "Picture came back black" : "Picture readable")
+            }
             PowerLog.shared.scanned(seconds: Date().timeIntervalSince(began))
             guard !Task.isCancelled, abs(clock.tick.time-video) < 5 else { continue }
             if let cue, !cue.caption.isEmpty || cue.remaining != nil || cue.lap != nil {

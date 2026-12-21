@@ -4,14 +4,14 @@ import SwiftUI
 struct DriverReadout: View {
     let state: SessionState
     let number: String
-    let automatic: Bool
+    let source: String
     let close: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             VStack(spacing: 2) {
                 Text(state.drivers[number]?.tla ?? number).font(.headline.bold())
-                Text(automatic ? "ON TV" : "PINNED").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                Text(source).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
             }
             if let t = state.telemetry[number] {
                 VStack(alignment: .leading, spacing: 1) {

@@ -6,6 +6,8 @@ import AVFoundation
 /// Inspect only visible captions on device. Never save or transmit the snapshot.
 enum CaptionReader {
     private static let context = CIContext()
+    /// True when the last picture was all black, which web players can return for protected or hardware video.
+    @MainActor private(set) static var blind = false
     @MainActor static func read(_ clock: VideoClock) async -> BroadcastCue? {
         if let player = clock.native, let item = player.currentItem {
             if clock.output == nil {
@@ -16,9 +18,11 @@ enum CaptionReader {
             let time = player.currentTime()
             guard let pixel = clock.output?.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return nil }
             let frame = CIImage(cvPixelBuffer: pixel)
-            let factor = min(1, 640 / max(frame.extent.width, 1))
+            let factor = min(1, 1280 / max(frame.extent.width, 1))
             let scaled = frame.transformed(by: CGAffineTransform(scaleX: factor, y: factor))
             guard let image = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+            blind = isBlack(image)
+            if blind { return nil }
             return await recognize(image)
         }
         guard let web = clock.web else { return nil }
@@ -29,7 +33,19 @@ enum CaptionReader {
         let config = WKSnapshotConfiguration()
         config.snapshotWidth = NSNumber(value: min(640, web.bounds.width))
         guard let image = try? await web.takeSnapshot(configuration: config).cgImage else { return nil }
+        blind = isBlack(image)
+        if blind { return nil }
         return await recognize(image)
+    }
+
+    private static func isBlack(_ image: CGImage) -> Bool {
+        var pixels = [UInt8](repeating: 0, count: 32 * 18)
+        return pixels.withUnsafeMutableBytes { bytes in
+            guard let small = CGContext(data: bytes.baseAddress, width: 32, height: 18, bitsPerComponent: 8, bytesPerRow: 32,
+                                        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            small.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 18))
+            return bytes.allSatisfy { $0 < 14 }
+        }
     }
 
     private static func recognize(_ image: CGImage) async -> BroadcastCue? {

@@ -22,6 +22,8 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UIBackgroundModes: [fetch]
+        NSMicrophoneUsageDescription: Pit Wall listens for driver names in the commentary to highlight them on the map. Audio stays on your phone and is never saved.
+        NSSpeechRecognitionUsageDescription: Pit Wall recognises driver names in the commentary on your phone. Nothing is sent or saved.
         BGTaskSchedulerPermittedIdentifiers: [com.rsf.pitwall.refresh]
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

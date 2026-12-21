@@ -135,13 +135,13 @@ struct TrackMapView: View {
             let onAir = selected == nil && broadcastDriver == num
             let isFav = favoriteCode != nil && driver?.tla == favoriteCode
             let dim = selected != nil && !isSel
-            let rr = isSel ? r * 1.35 : r
+            let rr = isSel || onAir ? r * 1.35 : r
             let dot = Path(ellipseIn: CGRect(x: p.x - rr, y: p.y - rr, width: rr * 2, height: rr * 2))
             if onAir {
                 g.stroke(Path(ellipseIn: dot.boundingRect.insetBy(dx: -4, dy: -4)),
-                         with: .color(.white.opacity(0.85)), lineWidth: 1.7)
+                         with: .color(.white), lineWidth: 3)
             }
-            if isSel || isFav {
+            if isSel || isFav || onAir {
                 let halo = Path(ellipseIn: CGRect(x: p.x - rr - 5, y: p.y - rr - 5, width: (rr + 5) * 2, height: (rr + 5) * 2))
                 g.fill(halo, with: .color(color.opacity(0.35)))
             }

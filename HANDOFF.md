@@ -68,6 +68,15 @@ RacingLap uses a persistent split-view preference, native transport controls, Ai
 Auto is an optional local Vision reader on the RacingLap pane. It samples visible captions during playback without saving frames. A recognised surname briefly highlights the driver unless another driver is pinned. Replay offsets use a confirmed lap change or a rolling one-hour practice countdown. User adjustments override corrections. WebKit may return blank frames. No face recognition or camera ID feed is used. Live timing remains independent of video delay.
 
 
+### Commentary listening (22 Dec 2026)
+
+Raphael reported Auto showing "No text" and drivers named by commentators not being highlighted: Auto only read captions.
+- `CommentaryEar.swift`: with Auto on, the microphone feeds on-device `SFSpeechRecognizer` (never Apple's servers; no fallback). The ear button turns it off. Paused when a driver is pinned, the video is paused or muted, the map is hidden, or headphones are in (nothing to hear). Request renewed every 50 s.
+- `CommentaryCue` (in `BroadcastCue.swift`, tested): latest driver named, tolerant of split or misheard names. Highlight lasts 7 s; captions win over speech; the readout says ON TV, MENTIONED or PINNED.
+- `CaptionReader` now detects an all-black picture (label "No picture", logged as `[captions]`). Suspected cause of "No text" on web players, NOT confirmed. Native video is read at 1280 px, not 640.
+- Unverified on a phone: microphone alongside WKWebView video, volume, recognition in crowd noise, battery. Check `[commentary]` and `[captions]` in the diagnostics log.
+- The "Watch navigation on iPhone" workflow has failed on all its recent runs (no tab bar found); it is not caused by this change.
+
 ## Battery and heat (22 Dec 2026)
 
 - `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.
