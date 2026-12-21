@@ -81,7 +81,7 @@ enum Broadcasters {
     }
 }
 
-struct WatchView: View {
+struct WatchDirectory: View {
     @Environment(AppSettings.self) private var settings
     @Environment(SeasonStore.self) private var season
     @Environment(\.openURL) private var openURL
@@ -177,10 +177,8 @@ struct WatchView: View {
             } header: {
                 Text("Choose a race and session")
             } footer: {
-                Text("Select a session for a matching replay, or browse the full RacingLap archive below.")
+                Text("Select a session to check regional availability.")
             }
-
-            RacingLapSection(kind: selectedVideoSession, start: selectedSession?.start)
 
             Section {
                 if let selectedSession, selectedSession.end <= Date() {
@@ -219,13 +217,7 @@ struct WatchView: View {
 
             Section {
                 if let f1 = highlightProviders.first(where: { $0.id == "f1-youtube-highlights" }) {
-                    OfficialF1VideoEmbed()
-                        .frame(height: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .listRowInsets(EdgeInsets())
-                        .accessibilityLabel("Official Formula 1 YouTube videos and highlights")
-                    Text("\(f1.availabilityLabel). Free through YouTube's embedded player.")
-                        .font(.caption).foregroundStyle(Theme.secondaryText)
+                    providerRow(f1)
                 }
                 if let sky = highlightProviders.first(where: { $0.id == "sky-youtube-highlights" }) {
                     providerRow(sky)
@@ -281,7 +273,7 @@ struct WatchView: View {
                 }
             }
         }
-        .navigationTitle("Watch")
+        .navigationTitle("Broadcasters")
         .task {
             await season.load()
             if selectedRaceID == nil { selectedRaceID = season.nextRace?.id ?? season.races.last?.id }

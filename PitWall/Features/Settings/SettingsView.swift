@@ -9,7 +9,7 @@ struct MoreView: View {
                     NavigationLink { LapCompareView() } label: { Label("Lap compare", systemImage: "chart.xyaxis.line") }
                     NavigationLink { ResultsBrowserView() } label: { Label("Results", systemImage: "list.number") }
                     NavigationLink { DriversListView() } label: { Label("Drivers & teams", systemImage: "person.2.fill") }
-                    NavigationLink { WatchView() } label: { Label("Where to watch", systemImage: "tv.fill") }
+                    NavigationLink { ScheduleView() } label: { Label("Calendar", systemImage: "calendar") }
                 }
                 Section {
                     NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape.fill") }

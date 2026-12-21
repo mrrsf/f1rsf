@@ -28,3 +28,24 @@ let future = try decoder.decode(RacingLap.self, from:Data(test.replacingOccurren
 let results = try future.available(live:true,now:now)
 precondition(results.isEmpty)
 print("Matching, commentary, future, stale, backups, host checks passed")
+
+precondition(all[0].matchesTiming(name: "Race", start: now))
+precondition(!all[0].matchesTiming(name: "Sprint", start: now))
+precondition(!all[0].matchesTiming(name: "Race", start: now.addingTimeInterval(86400)))
+precondition(!all[0].matchesTiming(name: "Race", start: nil))
+
+// Optional integration check against downloaded RacingLap and OpenF1 catalogues.
+if CommandLine.arguments.count == 3 {
+    struct Timing: Decodable { let session_name, date_start: String }
+    func bytes(_ index: Int) throws -> Data {
+        try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[index]))
+    }
+    let videos = try decoder.decode(RacingLap.self, from: bytes(1)).available(live: false)
+    let timing = try decoder.decode([Timing].self, from: bytes(2))
+    var matched = 0
+    for video in videos {
+        let matches = timing.filter { video.matchesTiming(name: $0.session_name, start: RacingLap.time($0.date_start)) }
+        if matches.count == 1 { matched += 1 } else { print(video.title, matches.count) }
+    }
+    print("Unique session matches", matched, "of", videos.count)
+}

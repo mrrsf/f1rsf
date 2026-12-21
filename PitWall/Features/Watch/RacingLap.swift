@@ -73,3 +73,13 @@ struct RacingLap: Decodable {
         return try JSONDecoder().decode(Self.self, from: data)
     }
 }
+
+extension RacingLap.Session {
+    func matchesTiming(name: String, start: Date?) -> Bool {
+        let names = ["race": "Race", "qualifying": "Qualifying", "sprint": "Sprint",
+                     "shootout": "Sprint Qualifying", "fp1": "Practice 1",
+                     "fp2": "Practice 2", "fp3": "Practice 3"]
+        guard let type, names[type] == name, let start, let timestamp else { return false }
+        return abs(start.timeIntervalSince(timestamp)) < 6 * 3600
+    }
+}

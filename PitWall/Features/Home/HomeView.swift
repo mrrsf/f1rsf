@@ -165,7 +165,7 @@ struct HomeView: View {
             NavigationLink { ReplayPickerView() } label: { action("Replays", "play.rectangle.fill") }
             NavigationLink { LapCompareView() } label: { action("Lap compare", "chart.xyaxis.line") }
             NavigationLink { ResultsBrowserView() } label: { action("Results", "list.number") }
-            NavigationLink { WatchView() } label: { action("Where to watch", "tv.fill") }
+            Button { tab = .watch } label: { action("Watch", "play.tv.fill") }.accessibilityIdentifier("home.watch")
         }
         .buttonStyle(.plain)
     }

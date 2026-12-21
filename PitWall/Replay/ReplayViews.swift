@@ -77,6 +77,7 @@ struct ReplayView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { SessionVideoButton(replay: session) } }
         .task { if engine.state.drivers.isEmpty { await engine.load() } }
         .onDisappear { engine.pause() }
     }

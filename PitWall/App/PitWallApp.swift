@@ -36,7 +36,7 @@ struct PitWallApp: App {
     }
 }
 
-enum RootTab: Hashable { case home, live, calendar, standings, more }
+enum RootTab: Hashable { case home, live, watch, standings, more }
 
 struct RootView: View {
     @Environment(AppSettings.self) private var settings
@@ -51,8 +51,8 @@ struct RootView: View {
                     .tabItem { Label("Home", systemImage: "house.fill") }.tag(RootTab.home)
                 LiveTab()
                     .tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }.tag(RootTab.live)
-                ScheduleView()
-                    .tabItem { Label("Calendar", systemImage: "calendar") }.tag(RootTab.calendar)
+                NavigationStack { WatchView() }
+                    .tabItem { Label("Watch", systemImage: "play.tv.fill") }.tag(RootTab.watch)
                 StandingsView()
                     .tabItem { Label("Standings", systemImage: "trophy.fill") }.tag(RootTab.standings)
                 MoreView()

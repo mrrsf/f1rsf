@@ -39,6 +39,7 @@ struct SessionScreen<Controls: View>: View {
             }
             Spacer(minLength: 4)
             if state.flag != .unknown { FlagPill(flag: state.flag) }
+            if onSelect == nil { SessionVideoButton() }
             lapOrClock
         }
         .padding(.horizontal, 14).padding(.vertical, 8)

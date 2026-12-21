@@ -127,8 +127,8 @@ struct LiveTab: View {
                         HStack(spacing: 12) {
                             Image(systemName: "tv.fill").font(.title2).foregroundStyle(Theme.accent)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Where to watch").font(.headline)
-                                Text("Official broadcasters for your country").font(.caption).foregroundStyle(Theme.secondaryText)
+                                Text("Watch").font(.headline)
+                                Text("Live video, full replays and track maps").font(.caption).foregroundStyle(Theme.secondaryText)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").foregroundStyle(Theme.secondaryText)

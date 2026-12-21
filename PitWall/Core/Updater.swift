@@ -16,24 +16,14 @@ import SwiftUI
                   let p = try? PropertyListSerialization.propertyList(from: d, format: nil) as? [String: Any],
                   let items = p["items"] as? [[String: Any]], let meta = items.first?["metadata"] as? [String: Any],
                   let v = meta["bundle-version"] as? String else { return }
-            // The page always holds the latest build, so any different number means an update.
-            newVersion = v != mine ? v : nil
+            newVersion = v.compare(mine, options: .numeric) == .orderedDescending ? v : nil
         }
     }
 
     func install() {
         let u = "itms-services://?action=download-manifest&url=" + (manifest.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? manifest)
         guard let url = URL(string: u) else { return }
-        UIApplication.shared.open(url) { ok in
-            guard ok else { return }
-            // iOS only replaces the app once it's no longer running: go to the Home Screen, then quit.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
-                UIApplication.shared.perform(NSSelectorFromString("suspend"))
-                try? await Task.sleep(nanoseconds: 800_000_000)
-                exit(0)
-            }
-        }
+        UIApplication.shared.open(url)
     }
 }
 

@@ -3,6 +3,11 @@ import WebKit
 
 struct RacingLapPlayer: View {
     let row: RacingLap.Session
+    @State private var showMap: Bool
+    init(row: RacingLap.Session, showMap: Bool = false) {
+        self.row = row
+        _showMap = State(initialValue: showMap)
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var height
     @AppStorage("pitwall.commentary") private var preferred = "Sky Sports"
@@ -21,37 +26,42 @@ struct RacingLapPlayer: View {
             HStack {
                 Button("Done") { dismiss() }
                 Spacer()
-                if height == .compact {
-                    Menu {
-                        ForEach(feeds.indices, id: \.self) { i in
-                            Button(feeds[i].name) { choose(i) }
-                        }
-                    } label: {
-                        Label(feeds.indices.contains(index) ? feeds[index].name : "Feed", systemImage: "waveform")
-                    }
-                } else {
-                    Text(row.isLive ? "LIVE" : "RACINGLAP").font(.caption.bold())
+                Button { showMap.toggle() } label: {
+                    Label(showMap ? "Hide map" : "Map", systemImage: showMap ? "map.fill" : "map")
+                        .font(.subheadline.bold())
                 }
                 Spacer()
-                Button { reset() } label: { Label("Reload", systemImage: "arrow.clockwise").labelStyle(.iconOnly) }
-                if players.count > 1 {
-                    Button("Switch server") { backup = (backup + 1) % players.count; reset() }
-                }
+                Menu {
+                    ForEach(feeds.indices, id: \.self) { i in
+                        Button { choose(i) } label: {
+                            Label(feeds[i].name, systemImage: index == i ? "checkmark" : "waveform")
+                        }
+                    }
+                    if players.count > 1 {
+                        Button("Switch server") { backup = (backup + 1) % players.count; reset() }
+                    }
+                    Button("Reload video") { reset() }
+                } label: { Label("Feed", systemImage: "waveform") }
             }.padding(.horizontal).frame(minHeight: 44)
             if height != .compact {
-                Spacer()
-                Text(row.title).font(.headline).multilineTextAlignment(.center).padding()
+                Text(row.title).font(.headline).lineLimit(1).padding(.bottom, 6)
             }
-            // Keep one web view mounted across rotations so a replay keeps its position.
-            picture.aspectRatio(height == .compact ? nil : CGFloat(16.0 / 9), contentMode: .fit)
-            if height != .compact {
-                if !feeds.isEmpty {
-                    Picker("Commentary", selection: Binding(get: { index }, set: { choose($0) })) {
-                        ForEach(feeds.indices, id: \.self) { i in Text(feeds[i].name).tag(i) }
-                    }.pickerStyle(.segmented).padding()
+            GeometryReader { geo in
+                let side = geo.size.width > geo.size.height && geo.size.width >= 560
+                let layout = side ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                let width = geo.size.width * (side && showMap ? 0.56 : 1)
+                let available = geo.size.height * (showMap && !side ? 0.46 : 1)
+                layout {
+                    picture.frame(width: width, height: min(width * 9 / 16, available))
+                    if showMap { BroadcastMap(row: row) }
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+            if !showMap && height != .compact && !feeds.isEmpty {
+                Picker("Commentary", selection: Binding(get: { index }, set: { choose($0) })) {
+                    ForEach(feeds.indices, id: \.self) { i in Text(feeds[i].name).tag(i) }
+                }.pickerStyle(.segmented).padding()
                 Text("Switching feeds restarts the player.").font(.caption).foregroundStyle(.secondary)
-                Spacer()
             }
         }
         .background(Color.black.ignoresSafeArea())

@@ -6,35 +6,33 @@ struct ScheduleView: View {
     @State private var showPast = false
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    if season.isLoading && season.races.isEmpty { LoadingCard(text: "Loading calendar…") }
-                    if let e = season.error, season.races.isEmpty { ErrorCard(text: e) { Task { await season.load(force: true) } } }
-                    if !season.pastRaces.isEmpty {
-                        Button { withAnimation { showPast.toggle() } } label: {
-                            Label(showPast ? "Hide completed races" : "Show \(season.pastRaces.count) completed races",
-                                  systemImage: showPast ? "chevron.up" : "chevron.down")
-                                .font(.callout.weight(.semibold)).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if season.isLoading && season.races.isEmpty { LoadingCard(text: "Loading calendar…") }
+                if let e = season.error, season.races.isEmpty { ErrorCard(text: e) { Task { await season.load(force: true) } } }
+                if !season.pastRaces.isEmpty {
+                    Button { withAnimation { showPast.toggle() } } label: {
+                        Label(showPast ? "Hide completed races" : "Show \(season.pastRaces.count) completed races",
+                              systemImage: showPast ? "chevron.up" : "chevron.down")
+                            .font(.callout.weight(.semibold)).frame(maxWidth: .infinity)
                     }
-                    ForEach(showPast ? season.races : season.upcomingRaces) { race in
-                        NavigationLink(value: race) { RaceRow(race: race, isNext: race.id == season.nextRace?.id) }
-                            .buttonStyle(.plain)
-                    }
-                    if !season.races.isEmpty && season.upcomingRaces.isEmpty && !showPast {
-                        Card { Text("The season is over. Next year's calendar appears here as soon as it's published.").foregroundStyle(Theme.secondaryText) }
-                    }
+                    .buttonStyle(.bordered)
                 }
-                .padding()
-                .frame(maxWidth: 760).frame(maxWidth: .infinity)
+                ForEach(showPast ? season.races : season.upcomingRaces) { race in
+                    NavigationLink(value: race) { RaceRow(race: race, isNext: race.id == season.nextRace?.id) }
+                        .buttonStyle(.plain)
+                }
+                if !season.races.isEmpty && season.upcomingRaces.isEmpty && !showPast {
+                    Card { Text("The season is over. Next year's calendar appears here as soon as it's published.").foregroundStyle(Theme.secondaryText) }
+                }
             }
-            .background(Theme.background)
-            .navigationTitle("Calendar \(season.season)")
-            .navigationDestination(for: Jolpica.Race.self) { RaceWeekendView(race: $0) }
-            .refreshable { await season.load(force: true) }
+            .padding()
+            .frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
+        .background(Theme.background)
+        .navigationTitle("Calendar \(season.season)")
+        .navigationDestination(for: Jolpica.Race.self) { RaceWeekendView(race: $0) }
+        .refreshable { await season.load(force: true) }
     }
 }
 
