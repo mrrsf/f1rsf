@@ -41,7 +41,7 @@ struct OfficialMapPane: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let state = currentState, let number = selected {
-                DriverReadout(state: state, number: number, automatic: false) { selected = nil }
+                DriverReadout(state: state, number: number, source: "PINNED") { selected = nil }
             }
             if !isLive, let engine, engine.loadingText == nil { replayBar(engine) }
         }
