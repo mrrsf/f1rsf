@@ -137,6 +137,16 @@ import WebKit
       };
       let last='';
       function sample(){
+        if(location.hostname==='vidsonic.net'){
+          const modal=document.getElementById('webviewModal');
+          if(modal && modal.getClientRects().length && getComputedStyle(modal).visibility!=='hidden'){
+            if(last!=='browserRequired'){
+              last='browserRequired';
+              window.webkit.messageHandlers.pitClock.postMessage(last);
+            }
+            return;
+          }
+        }
         const v=video();
         if(!v || (!legacy && v.readyState < 1 && !v.error)) return;
         if(v.dataset.pitSized!=='1'){

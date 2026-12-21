@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import SafariServices
 
 struct RacingLapPlayer: View {
     let row: RacingLap.Session
@@ -20,6 +21,14 @@ struct RacingLapPlayer: View {
     @State private var attempt = 0
     @State private var loading = true
     @State private var failed = false
+    @State private var browserRequired = false
+    @State private var showSafari = false
+    @Environment(\.openURL) private var openURL
+
+    private var browserURL: URL? {
+        guard players.indices.contains(backup), players[backup].host == "vidsonic.net" else { return nil }
+        return players[backup]
+    }
     @State private var tried: Set<Int> = []
 
     private var feeds: [RacingLap.Feed] { row.choices() }
@@ -65,6 +74,9 @@ struct RacingLapPlayer: View {
                 }
                 if players.count > 1 {
                     Button("Switch server") { backup = (backup + 1) % players.count; reset() }
+                }
+                if browserURL != nil {
+                    Button("Browser options") { useBrowser() }
                 }
                 Button("Reload video") { tried = []; reset() }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 38, height: 44) }
@@ -166,17 +178,36 @@ struct RacingLapPlayer: View {
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .tint(.white)
+        .fullScreenCover(isPresented: $showSafari) {
+            if let url = browserURL {
+                ReplayBrowser(url: url, presented: $showSafari).ignoresSafeArea()
+            }
+        }
         .onAppear { if forceMap { showMap = true } }
     }
 
     private var picture: some View {
         ZStack {
             Color.black
-            if players.indices.contains(backup), !failed {
+            if let url = browserURL, browserRequired || failed {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        Text("Watch in Safari").font(.headline)
+                        Text("This feed needs a browser. Ads may appear and map sync will pause.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button("Open in Safari") { showSafari = true }.buttonStyle(.borderedProminent).tint(.blue)
+                        Button("Open in default browser") { openURL(url) }.font(.footnote)
+                        Button("Retry in player") { reset() }.font(.footnote)
+                    }.padding(12).frame(maxWidth: .infinity)
+                }
+            } else if players.indices.contains(backup), !failed {
                 let token = attempt
                 let tapToStart = ["ok.ru", "vidsonic.net"].contains(players[backup].host ?? "")
                 let external = players[backup].host != "weellz.live"
-                LapFrame(url: players[backup], clock: clock) { success in
+                LapFrame(url: players[backup], clock: clock, blocked: {
+                    guard token == attempt, browserURL != nil else { return }
+                    useBrowser()
+                }) { success in
                     guard attempt == token, !failed else { return }
                     if success { if loading { loading = false } } else { advance() }
                 }
@@ -207,6 +238,15 @@ struct RacingLapPlayer: View {
         }
     }
 
+    private func useBrowser() {
+        // Retire the previous WebView and its timer before offering a browser.
+        attempt += 1
+        clock.reset()
+        browserRequired = true
+        loading = false
+        if immersive { immersive = false; rotate(true) }
+    }
+
     private func choose(_ i: Int) {
         guard feeds.indices.contains(i) else { return }
         selection = i
@@ -215,6 +255,7 @@ struct RacingLapPlayer: View {
         reset()
     }
     private func reset() {
+        browserRequired = false
         clock.reset()
         loading = true
         failed = false
@@ -240,14 +281,38 @@ struct RacingLapPlayer: View {
     }
 }
 
+private struct ReplayBrowser: UIViewControllerRepresentable {
+    let url: URL
+    @Binding var presented: Bool
+    func makeCoordinator() -> Coordinator { Coordinator($presented) }
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let browser = SFSafariViewController(url: url)
+        browser.delegate = context.coordinator
+        browser.dismissButtonStyle = .done
+        return browser
+    }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+        let presented: Binding<Bool>
+        init(_ presented: Binding<Bool>) { self.presented = presented }
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+            presented.wrappedValue = false
+        }
+    }
+}
+
 private struct LapFrame: UIViewRepresentable {
     let url: URL
     let clock: VideoClock
+    let blocked: () -> Void
     let result: (Bool) -> Void
 
-    func makeCoordinator() -> Delegate { Delegate(result, clock, url.host ?? "") }
+    func makeCoordinator() -> Delegate { Delegate(result, clock, url.host ?? "", blocked) }
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        if url.host == "vidsonic.net" {
+            config.defaultWebpagePreferences.preferredContentMode = .desktop
+        }
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = true
@@ -433,13 +498,19 @@ private struct LapFrame: UIViewRepresentable {
         let result: (Bool) -> Void
         private var started = false
         private let host: String
-        init(_ result: @escaping (Bool) -> Void, _ clock: VideoClock, _ host: String) {
+        private let blocked: () -> Void
+        init(_ result: @escaping (Bool) -> Void, _ clock: VideoClock, _ host: String, _ blocked: @escaping () -> Void) {
+            self.blocked = blocked
             self.result = result; self.clock = clock; self.host = host
         }
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.securityOrigin.host == host,
-                  let web = message.webView, web.navigationDelegate === self,
-                  let a = message.body as? [NSNumber], a.count == 6,
+                  let web = message.webView, web.navigationDelegate === self else { return }
+            if host == "vidsonic.net", message.body as? String == "browserRequired" {
+                blocked()
+                return
+            }
+            guard let a = message.body as? [NSNumber], a.count == 6,
                   (0...604800).contains(a[0].doubleValue), (0...604800).contains(a[1].doubleValue) else { return }
             if a[5].boolValue { result(false); return }
             clock.frame = message.frameInfo
