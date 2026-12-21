@@ -279,7 +279,7 @@ struct WatchDirectory: View {
             if selectedRaceID == nil { selectedRaceID = season.nextRace?.id ?? season.races.last?.id }
         }
         .onChange(of: selectedRaceID) { _, _ in selectedSessionKind = .race }
-        .sheet(item: $selectedProvider) { provider in
+        .fullScreenCover(item: $selectedProvider) { provider in
             VideoPlayerSheet(provider: provider)
         }
     }

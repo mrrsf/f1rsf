@@ -17,13 +17,15 @@ final class InAppPlayerState: ObservableObject {
 enum InAppWebSource: Equatable {
     case provider(URL)
     case youtubePlaylist(String)
+    /// YouTube with its own controls hidden; Pit Wall's native controls drive it through the IFrame API.
+    case youtubeNative(String)
 
     var isYouTube: Bool {
-        if case .youtubePlaylist = self { return true }
-        return false
+        switch self { case .youtubePlaylist, .youtubeNative: true; case .provider: false }
     }
 
     var html: String? {
+        if case let .youtubeNative(playlistID) = self { return Self.nativeHTML(playlistID) }
         guard case let .youtubePlaylist(playlistID) = self else { return nil }
         return """
         <!doctype html>
@@ -60,8 +62,80 @@ enum InAppWebSource: Equatable {
     var fallbackURL: URL {
         switch self {
         case let .provider(url): url
-        case let .youtubePlaylist(id): URL(string: "https://www.youtube.com/playlist?list=\(id)")!
+        case let .youtubePlaylist(id), let .youtubeNative(id): URL(string: "https://www.youtube.com/playlist?list=\(id)")!
         }
+    }
+
+    static func nativeHTML(_ playlistID: String) -> String {
+        """
+        <!doctype html>
+        <html><head>
+          <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+          <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
+          iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
+        </head><body>
+          <div id="player"></div>
+          <script>
+            var player;
+            function post(o){ try { window.webkit.messageHandlers.yt.postMessage(o); } catch(e){} }
+            function onYouTubeIframeAPIReady() {
+              player = new YT.Player('player', {
+                width:'100%', height:'100%', host:'https://www.youtube-nocookie.com',
+                playerVars:{ listType:'playlist', list:'\(playlistID)', playsinline:1, rel:0, controls:0,
+                             disablekb:1, fs:0, iv_load_policy:3, enablejsapi:1, origin:'https://com.rsf.pitwall' },
+                events:{
+                  onReady:function(){ setInterval(function(){
+                    var d = player.getVideoData ? player.getVideoData() : {};
+                    post({s:player.getPlayerState(), t:player.getCurrentTime()||0, d:player.getDuration()||0,
+                          m:player.isMuted(), title:(d&&d.title)||'', i:player.getPlaylistIndex(),
+                          n:(player.getPlaylist()||[]).length});
+                  }, 400); },
+                  onError:function(e){ window.webkit.messageHandlers.videoError.postMessage(e.data); }
+                }
+              });
+            }
+          </script>
+          <script src="https://www.youtube.com/iframe_api"></script>
+        </body></html>
+        """
+    }
+}
+
+/// Mirrors the YouTube player's state and sends it commands, so the controls can be native SwiftUI.
+@MainActor
+final class YouTubeBridge: ObservableObject {
+    @Published var ready = false
+    @Published var playing = false
+    @Published var buffering = false
+    @Published var time: Double = 0
+    @Published var duration: Double = 0
+    @Published var muted = false
+    @Published var title = ""
+    @Published var index = 0
+    @Published var count = 0
+    weak var web: WKWebView?
+    /// Ignore position updates briefly after a seek so the scrubber doesn't jump back.
+    private var holdUntil = Date.distantPast
+
+    private func js(_ code: String) { web?.evaluateJavaScript("player && \(code)") }
+    func togglePlay() { js(playing ? "player.pauseVideo()" : "player.playVideo()"); playing.toggle() }
+    func seek(to t: Double) { time = t; holdUntil = Date().addingTimeInterval(1.2); js("player.seekTo(\(t), true)") }
+    func skip(_ d: Double) { seek(to: min(max(0, time + d), max(duration - 1, 0))) }
+    func next() { js("player.nextVideo()") }
+    func previous() { if time > 5 { seek(to: 0) } else { js("player.previousVideo()") } }
+    func toggleMute() { js(muted ? "player.unMute()" : "player.mute()"); muted.toggle() }
+
+    func update(_ m: [String: Any]) {
+        ready = true
+        let state = (m["s"] as? Int) ?? -1          // 1 playing, 2 paused, 3 buffering, 0 ended
+        playing = state == 1 || state == 3
+        buffering = state == 3
+        if Date() > holdUntil { time = (m["t"] as? Double) ?? time }
+        duration = (m["d"] as? Double) ?? duration
+        muted = (m["m"] as? Bool) ?? muted
+        if let t = m["title"] as? String, !t.isEmpty { title = t }
+        index = (m["i"] as? Int) ?? index
+        count = (m["n"] as? Int) ?? count
     }
 }
 
@@ -70,16 +144,24 @@ enum InAppWebSource: Equatable {
 struct InAppWebView: UIViewRepresentable {
     let source: InAppWebSource
     @ObservedObject var state: InAppPlayerState
+    var bridge: YouTubeBridge? = nil
 
-    func makeCoordinator() -> Coordinator { Coordinator(state: state) }
+    func makeCoordinator() -> Coordinator { Coordinator(state: state, bridge: bridge) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
-        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.mediaTypesRequiringUserActionForPlayback = bridge == nil ? .all : []
+        configuration.allowsPictureInPictureMediaPlayback = true
+        configuration.allowsAirPlayForMediaPlayback = true
+        // Lets a provider's own full-screen button use iOS's native full-screen video.
+        configuration.preferences.isElementFullscreenEnabled = true
         if source.isYouTube {
             configuration.userContentController.add(WeakScriptMessageHandler(context.coordinator), name: "videoError")
+        }
+        if bridge != nil {
+            configuration.userContentController.add(WeakScriptMessageHandler(context.coordinator), name: "yt")
         }
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -91,6 +173,7 @@ struct InAppWebView: UIViewRepresentable {
         webView.allowsBackForwardNavigationGestures = true
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
+        bridge?.web = webView
         context.coordinator.load(source, in: webView)
         return webView
     }
@@ -104,9 +187,11 @@ struct InAppWebView: UIViewRepresentable {
         private var source: InAppWebSource?
         private var handledReloadID = 0
         var state: InAppPlayerState
+        let bridge: YouTubeBridge?
 
-        init(state: InAppPlayerState) {
+        init(state: InAppPlayerState, bridge: YouTubeBridge?) {
             self.state = state
+            self.bridge = bridge
             super.init()
         }
 
@@ -124,7 +209,7 @@ struct InAppWebView: UIViewRepresentable {
             switch newSource {
             case let .provider(url):
                 webView.load(URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 30))
-            case .youtubePlaylist:
+            case .youtubePlaylist, .youtubeNative:
                 // Google documents this baseURL pattern as the iOS WKWebView app Referer.
                 webView.loadHTMLString(newSource.html ?? "", baseURL: URL(string: "https://com.rsf.pitwall/"))
             }
@@ -157,6 +242,11 @@ struct InAppWebView: UIViewRepresentable {
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == "yt", let body = message.body as? [String: Any] {
+                state.isLoading = false
+                bridge?.update(body)
+                return
+            }
             guard message.name == "videoError", let code = message.body as? Int else { return }
             state.isLoading = false
             state.errorMessage = "YouTube's embedded player reported playback error \(code). You can retry or open the official playlist on YouTube."
@@ -177,81 +267,3 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-struct VideoPlayerSheet: View {
-    let provider: VideoProvider
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
-    @StateObject private var playerState = InAppPlayerState()
-
-    private var source: InAppWebSource {
-        switch provider.route {
-        case let .providerPage(url): .provider(url)
-        case let .youtubePlaylist(id): .youtubePlaylist(id)
-        }
-    }
-
-    private var fallbackURL: URL {
-        switch provider.route {
-        case let .providerPage(url): url
-        case let .youtubePlaylist(id): URL(string: "https://www.youtube.com/playlist?list=\(id)")!
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ZStack(alignment: .top) {
-                InAppWebView(source: source, state: playerState)
-                    .background(.black)
-
-                if playerState.isLoading {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Loading \(provider.name)…").font(.subheadline)
-                    }
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 12)
-                }
-
-                if let error = playerState.errorMessage {
-                    VStack(spacing: 12) {
-                        Image(systemName: "wifi.exclamationmark").font(.largeTitle)
-                        Text("The provider page did not load").font(.headline)
-                        Text(error).font(.caption).multilineTextAlignment(.center).foregroundStyle(.secondary)
-                        Button("Retry in Pit Wall") { playerState.retry() }.buttonStyle(.borderedProminent)
-                        Button("Open the provider service") { openURL(fallbackURL) }.buttonStyle(.bordered)
-                        Button("Back to providers") { dismiss() }.font(.subheadline)
-                    }
-                    .padding(22)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.black.opacity(0.94))
-                }
-            }
-            .navigationTitle(provider.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { openURL(fallbackURL) } label: {
-                        Label("Provider website", systemImage: "arrow.up.right.square")
-                    }
-                    .labelStyle(.iconOnly)
-                    .accessibilityLabel("Open \(provider.name) outside the in-app player")
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if playerState.errorMessage == nil {
-                    Text(provider.healthLabel)
-                        .font(.caption2)
-                        .foregroundStyle(Theme.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(.ultraThinMaterial)
-                }
-            }
-        }
-        .preferredColorScheme(.dark)
-    }
-}
