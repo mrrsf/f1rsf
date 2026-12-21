@@ -7,6 +7,7 @@ struct RacingLapPlayer: View {
     @State private var dragDown: CGFloat = 0
     @State private var immersive = false
     @State private var chrome = true
+    @State private var fill = false
     let forceMap: Bool
     init(row: RacingLap.Session, showMap: Bool = false) {
         self.row = row
@@ -82,13 +83,28 @@ struct RacingLapPlayer: View {
         GeometryReader { geo in
             let side = geo.size.width > geo.size.height
             let split = !immersive && showMap
+            let insets = geo.safeAreaInsets
+            let extraWidth = immersive ? insets.leading + insets.trailing : 0
+            let extraHeight = immersive ? insets.top + insets.bottom : 0
             let width = geo.size.width * (side && split ? 0.56 : 1)
             let available = geo.size.height * (!side && split ? 0.5 : 1)
             let layout = side ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
             layout {
                 VStack(spacing: 0) {
                     if !immersive { header }
-                    picture.frame(width: width, height: max(1, min(width * 9 / 16, available - (immersive ? 0 : 124))))
+                    let height = immersive ? available : max(1, min(width * 9 / 16, available - 126))
+                    // The video can reach the glass. Keep buttons in the safe area on either display.
+                    let canvasWidth = width + extraWidth
+                    let canvasHeight = height + extraHeight
+                    let zoom = immersive && fill && clock.ready && canvasWidth > 0 && canvasHeight > 0 ? max(canvasWidth / canvasHeight * 9 / 16, canvasHeight / canvasWidth * 16 / 9) : 1
+                    picture
+                        .frame(width: canvasWidth, height: canvasHeight)
+                        .scaleEffect(zoom)
+                        .frame(width: canvasWidth, height: canvasHeight)
+                        .clipped()
+                        .offset(x: immersive ? (insets.trailing - insets.leading) / 2 : 0,
+                                y: immersive ? (insets.bottom - insets.top) / 2 : 0)
+                        .frame(width: width, height: height)
                         .overlay {
                             if immersive && clock.tick.running {
                                 Color.clear.contentShape(Rectangle()).onTapGesture { chrome.toggle() }
@@ -104,9 +120,17 @@ struct RacingLapPlayer: View {
                                 }.padding(8).accessibilityLabel("Exit full screen")
                             }
                         }
+                        .overlay(alignment: .topTrailing) {
+                            if immersive && (chrome || !clock.tick.running) {
+                                Button { fill.toggle() } label: {
+                                    Label(fill ? "Fit" : "Fill", systemImage: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                        .font(.subheadline.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
+                                }.padding(8)
+                            }
+                        }
                         .overlay(alignment: .bottom) {
                             if immersive && (chrome || !clock.tick.running) {
-                                TransportBar(clock: clock, live: row.isLive)
+                                TransportBar(clock: clock, live: row.isLive, overlay: true)
                             }
                         }
                     if !immersive {
@@ -133,6 +157,11 @@ struct RacingLapPlayer: View {
             .statusBarHidden(side)
             .persistentSystemOverlays(side ? .hidden : .automatic)
         }
+        .task(id: "\(immersive)-\(chrome)-\(clock.tick.running)-\(clock.qualityOpen)-\(clock.scrubbing)") {
+            guard immersive, chrome, clock.tick.running, !clock.qualityOpen, !clock.scrubbing else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            chrome = false
+        }
         .offset(y: dragDown)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -145,7 +174,7 @@ struct RacingLapPlayer: View {
             Color.black
             if players.indices.contains(backup), !failed {
                 let token = attempt
-                let tapToStart = players[backup].host == "ok.ru"
+                let tapToStart = ["ok.ru", "vidsonic.net"].contains(players[backup].host ?? "")
                 let external = players[backup].host != "weellz.live"
                 LapFrame(url: players[backup], clock: clock) { success in
                     guard attempt == token, !failed else { return }
@@ -235,7 +264,17 @@ private struct LapFrame: UIViewRepresentable {
         web.backgroundColor = .black
         let src = url.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "\"", with: "&quot;").replacingOccurrences(of: "<", with: "&lt;")
-        let rules = """
+        let isolated = url.host == "vidsonic.net"
+        let rules = isolated ? """
+        [
+          {"trigger":{"url-filter":".*","resource-type":["script","image","style-sheet","font","document"]},"action":{"type":"block"}},
+          {"trigger":{"url-filter":"^https://vidsonic[.]net/"},"action":{"type":"ignore-previous-rules"}},
+          {"trigger":{"url-filter":"^https://cdn[.]jsdelivr[.]net/"},"action":{"type":"ignore-previous-rules"}},
+          {"trigger":{"url-filter":"^https://plausible[.]vidsonic[.]net/js/","resource-type":["script"]},"action":{"type":"ignore-previous-rules"}},
+          {"trigger":{"url-filter":"^https://static[.]cloudflareinsights[.]com/beacon","resource-type":["script"]},"action":{"type":"ignore-previous-rules"}},
+          {"trigger":{"url-filter":"^https://com[.]rsf[.]pitwall/"},"action":{"type":"ignore-previous-rules"}}
+        ]
+        """ : """
         [
           {
             "trigger": {
@@ -366,13 +405,14 @@ private struct LapFrame: UIViewRepresentable {
           }
         ]
         """
+        let limits = isolated ? "sandbox=\"allow-scripts allow-same-origin allow-presentation\"" : ""
         let html = """
         <!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
         <style>body,iframe{background:black;margin:0;border:0;width:100%;height:100%;position:absolute;inset:0;overflow:hidden}</style>
-        <iframe src="\(src)" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>
+        <iframe \(limits) src="\(src)" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>
         """
         let delegate = context.coordinator
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "pit-safe-v3", encodedContentRuleList: rules) { [weak web, weak delegate] list, _ in
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: isolated ? "pit-isolated-v1" : "pit-safe-v3", encodedContentRuleList: rules) { [weak web, weak delegate] list, _ in
             guard let web, let delegate, web.navigationDelegate != nil else { return }
             guard let list else { delegate.result(false); return }
             web.configuration.userContentController.add(list)

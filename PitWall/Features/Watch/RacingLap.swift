@@ -18,6 +18,8 @@ struct RacingLap: Decodable {
                       url.port == nil else { return nil }
                 switch url.host {
                 case "weellz.live": return url
+                case "vidsonic.net":
+                    guard value == "https://vidsonic.net/e/2ii7goiqh4cr" else { return nil }
                 case "ok.ru":
                     guard url.query == nil, url.fragment == nil,
                           url.path.range(of: #"^/videoembed/[0-9]+$"#, options: .regularExpression) != nil else { return nil }

@@ -81,3 +81,8 @@ for url in bad {
     precondition(feed.players.isEmpty)
 }
 print("Archive, China feed choices, merge and host validation passed:", free.count, "sessions")
+let suzuka = free.first { $0.weekend == "Japanese Grand Prix" && $0.type == "race" }!
+precondition(suzuka.matchesTiming(name: "Race", start: RacingLap.time("2026-03-29T05:00:00Z")))
+precondition(suzuka.english().first?.players.first?.host == "vidsonic.net")
+let unrelated = try decoder.decode(RacingLap.Feed.self, from: JSONEncoder().encode(["name":"Unknown", "embed":"https://vidsonic.net/e/unrelated"]))
+precondition(unrelated.players.isEmpty)

@@ -83,3 +83,17 @@ RacingLap remains the dynamically updated live source. Additional live providers
 were investigated, but those requiring unfiltered advertising or lacking a
 testable live event are not automatically included. The next live race is
 required to confirm availability and playback. No simulator testing was requested.
+
+### Suzuka and player sizing
+
+The 2026 Japanese race has a WatchF1Full listing labelled Sky F1 HD. The
+Vidsonic embed reported a duration of 2:03:36 and started during browser testing.
+Startup varied, including a timeout. Only this exact embed URL is accepted.
+It runs in a sandboxed frame with no popup or top navigation permission.
+Its separate rules allow the player, jsDelivr and provider analytics scripts
+(Plausible and Cloudflare). The other providers retain their filtering.
+Third-party availability, in-video ads and playback on the device can vary.
+
+Fullscreen defaults to Fit. Fill crops a 16:9 picture to the viewport.
+The gear uses provider controls for quality and reports decoded video height
+when available. Some providers expose bitrates or a single automatic option.

@@ -12,10 +12,36 @@ import WebKit
     }
     @Published var tick = Tick()
     @Published var ready = false
+    @Published var scrubbing = false
+    @Published var qualityOpen = false
+    @Published var levels: [String] = []
+    @Published var resolution = 0
+    @Published var selectedLevel = ""
+    private var generation = 0
+
+    func quality(_ choice: String = "") {
+        guard let web, let frame else { return }
+        let token = generation
+        web.callAsyncJavaScript("return await window.__pitQuality(choice)",
+            arguments: ["choice": choice], in: frame, in: .page) { [weak self] result in
+            guard let self, self.generation == token else { return }
+            let info = (try? result.get()) as? [String: Any]
+            self.resolution = min(16384, max(0, info?["height"] as? Int ?? 0))
+            self.levels = Array((info?["levels"] as? [String] ?? []).filter { !$0.isEmpty && $0.count < 32 }.prefix(24))
+            self.selectedLevel = info?["selected"] as? String ?? ""
+            if choice.isEmpty { self.qualityOpen = true }
+        }
+    }
     weak var web: WKWebView?
     var frame: WKFrameInfo?
 
     func reset() {
+        generation += 1
+        scrubbing = false
+        levels = []
+        qualityOpen = false
+        selectedLevel = ""
+        resolution = 0
         frame = nil
         web = nil
         tick = Tick()
@@ -31,7 +57,7 @@ import WebKit
     static let script = """
     (() => {
       const legacy = location.hostname === 'weellz.live';
-      if (!legacy && !['ok.ru','hakunamatata5.org'].includes(location.hostname)) return;
+      if (!legacy && !['ok.ru','hakunamatata5.org','vidsonic.net'].includes(location.hostname)) return;
       const style = document.createElement('style');
       style.textContent = 'html,body{background:black!important}body,body *{visibility:hidden!important;pointer-events:none!important}body video{visibility:visible!important;opacity:1!important;object-fit:contain!important}';
       function protect() {
@@ -42,6 +68,54 @@ import WebKit
       const video = () => {
         const root = document.querySelector('.shadow-root-container')?.shadowRoot || document;
         return Array.from(root.querySelectorAll('video')).sort((a,b)=>b.clientWidth-a.clientWidth)[0];
+      };
+      window.__pitQuality = async choice => {
+        const height = video()?.videoHeight || 0;
+        const settle = () => new Promise(resolve => setTimeout(resolve,300));
+        try {
+          if(legacy){
+            const j=window.jwplayer(), levels=j.getQualityLevels().map(x=>x.label || (x.height ? x.height+'p' : 'Auto'));
+            const index=levels.indexOf(choice);
+            if(index>=0) j.setCurrentQuality(index);
+            return {height,levels,selected:levels[j.getCurrentQuality()]||''};
+          }
+          if(location.hostname==='ok.ru'){
+            const d=document.querySelector('.shadow-root-container')?.shadowRoot || document;
+            const icon=d.querySelector('.settings-icon-wrapper');
+            if(!icon) return {height};
+            const menu=d.querySelector('.settings-menu-container');
+            if(!menu || menu.classList.contains('hidden')) { icon.click(); await settle(); }
+            const current=d.querySelector('.sub.quality');
+            const selected=current?.textContent.trim().split(' ')[0] || '';
+            current?.click(); await settle();
+            const options=()=>Array.from(d.querySelectorAll('.quality:not(.sub)'));
+            const other=options().find(x=>x.textContent.trim().startsWith('Other'));
+            if(other){ other.click(); await settle(); }
+            const buttons=options().filter(x=>/^(Auto|[0-9]+p[0-9]*)$/i.test(x.textContent.trim()));
+            const levels=buttons.map(x=>x.textContent.trim());
+            if(levels.length<2 && choice && choice!=='Auto'){
+              if(d.querySelector('.settings-menu-container:not(.hidden)')) icon.click();
+              return {height,levels:[],selected};
+            }
+            const i=levels.indexOf(choice);
+            if(i>=0){buttons[i].click(); await settle();}
+            if(d.querySelector('.settings-menu-container:not(.hidden)')) icon.click();
+            return {height,levels,selected:i>=0 ? choice : selected};
+          }
+          if(location.hostname==='vidsonic.net'){
+            const buttons=Array.from(document.querySelectorAll('button[data-plyr="quality"][value]'));
+            const levels=buttons.map(x=>x.value==='0' ? 'Auto' : x.value+'p');
+            const i=levels.indexOf(choice);
+            if(i>=0) buttons[i].click();
+            const current=buttons.findIndex(x=>x.getAttribute('aria-checked')==='true');
+            return {height,levels,selected:levels[current]||''};
+          }
+          const buttons=Array.from(document.querySelectorAll('a[data-level-selector-select]'));
+          const levels=buttons.map(x=>x.textContent.trim());
+          const i=levels.indexOf(choice);
+          if(i>=0)buttons[i].click();
+          return {height,levels,selected:buttons.find(x=>x.parentElement.classList.contains('current'))?.textContent.trim() || ''};
+        }catch{return {height};}
       };
       window.__pitTransport = (verb,t) => {
         const v = video();
@@ -65,6 +139,11 @@ import WebKit
       function sample(){
         const v=video();
         if(!v || (!legacy && v.readyState < 1 && !v.error)) return;
+        if(v.dataset.pitSized!=='1'){
+          v.dataset.pitSized='1';
+          v.setAttribute('playsinline','');
+          for(const [key,value] of Object.entries({position:'fixed',inset:'0',width:'100vw',height:'100vh','max-width':'none','max-height':'none','object-fit':'contain',transform:'none'})) v.style.setProperty(key,value,'important');
+        }
         const msg=[v.currentTime||0,Number.isFinite(v.duration)?v.duration:0,
                    !v.paused&&!v.ended&&!v.seeking&&v.readyState>=3,
                    v.seeking||(!v.paused&&v.readyState<3),v.muted,!!v.error||!!document.querySelector('.jw-state-error')];
@@ -82,6 +161,7 @@ import WebKit
 struct TransportBar: View {
     @ObservedObject var clock: VideoClock
     let live: Bool
+    var overlay = false
     @State private var drag: Double?
     private func stamp(_ value: Double) -> String {
         let seconds = Int(value)
@@ -95,6 +175,7 @@ struct TransportBar: View {
                     Text(stamp(drag ?? tick.time))
                     Slider(value: Binding(get: { drag ?? min(tick.time, tick.duration) }, set: { drag = $0 }),
                            in: 0...tick.duration, onEditingChanged: { editing in
+                        clock.scrubbing = editing
                         if !editing, let target = drag { clock.send("seek", target); drag = nil }
                     }).accessibilityLabel("Replay position").tint(Theme.accent)
                     Text(stamp(tick.duration))
@@ -118,8 +199,22 @@ struct TransportBar: View {
                         .disabled(tick.duration == 0)
                 }
                 Spacer()
+                Button { clock.quality() } label: {
+                    Image(systemName: "gearshape").frame(width: 36, height: 44)
+                }
+                .accessibilityLabel("Video quality")
+                .confirmationDialog(clock.resolution > 0 ? "Video quality · Playing at \(clock.resolution)p" : "Video quality",
+                                    isPresented: $clock.qualityOpen, titleVisibility: .visible) {
+                    ForEach(Array(clock.levels.enumerated()), id: \.offset) { _, level in
+                        Button((clock.selectedLevel == level ? "✓ " : "") + level) { clock.quality(level) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    if clock.levels.isEmpty { Text("This feed manages quality automatically or has one resolution.") }
+                }
                 Button { clock.send("pip") } label: { Image(systemName: "pip.enter") }.accessibilityLabel("Picture in Picture")
             }.font(.title3)
-        }.padding(.horizontal,16).disabled(!clock.ready).background(.black)
+        }.onDisappear { clock.scrubbing = false }.padding(.horizontal, 12).disabled(!clock.ready)
+            .background(Color.black.opacity(overlay ? 0.52 : 1))
     }
 }
