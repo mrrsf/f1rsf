@@ -15,6 +15,8 @@ import AVKit
     var replaySource: URL?
     var startupFailure: String?
     var resumeAt = 0.0
+    /// Full screen keeps the map alive but hidden, so caption reading can rest.
+    var mapHidden = false
     @Published var videoStage = ""
     @Published var native: AVPlayer?
     var pip: AVPictureInPictureController?

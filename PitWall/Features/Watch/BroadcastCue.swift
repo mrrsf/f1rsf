@@ -51,3 +51,14 @@ struct CueAlignment {
         return nil
     }
 }
+
+/// How long to wait between caption scans, in seconds. Nil means stop until the phone cools.
+/// Heat follows ProcessInfo.ThermalState: 0 normal, 1 fair, 2 serious, 3 critical.
+/// Waits stay under 6 seconds because CueAlignment needs two nearby readings.
+enum ScanPace {
+    static func seconds(quiet: Bool, lowPower: Bool, heat: Int) -> Double? {
+        if heat >= 3 { return nil }
+        if heat == 2 || lowPower { return 4.5 }
+        return quiet || heat == 1 ? 3 : 1.8
+    }
+}

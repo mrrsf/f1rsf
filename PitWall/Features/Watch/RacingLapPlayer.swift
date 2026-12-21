@@ -216,6 +216,8 @@ struct RacingLapPlayer: View {
         }
         .onDisappear { if clock.native != nil { clock.reset() } }
         .onAppear { if forceMap { showMap = true } }
+        .onChange(of: immersive) { _, hidden in clock.mapHidden = hidden }
+        .task { await PowerLog.shared.watch(row.weekend + " · " + row.session, clock: clock) }
     }
 
     private var picture: some View {

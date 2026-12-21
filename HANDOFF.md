@@ -66,3 +66,11 @@ Live Activities and widgets (each extension needs its own provisioning), sprint 
 RacingLap uses a persistent split-view preference, native transport controls, AirPlay, fullscreen, header swipe dismissal, and a map/tower switch. Select a driver on the map or tower to pin their telemetry. OpenF1 brake is binary. Invalid pedal data is shown as a dash. Live car data requires a working telemetry feed.
 
 Auto is an optional local Vision reader on the RacingLap pane. It samples visible captions during playback without saving frames. A recognised surname briefly highlights the driver unless another driver is pinned. Replay offsets use a confirmed lap change or a rolling one-hour practice countdown. User adjustments override corrections. WebKit may return blank frames. No face recognition or camera ID feed is used. Live timing remains independent of video delay.
+
+
+## Battery and heat (22 Dec 2026)
+
+- `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.
+- `CaptionReader` now recognises text only in two crops (caption strip, lap/clock corner), not the whole frame.
+- `ScanPace` (in `BroadcastCue.swift`, tested in `Tests/BroadcastCue`): 1.8 s normally, 3 s when nothing changes or the phone is warm, 4.5 s when hot or in Low Power Mode, stopped when critical. No scanning when the map is hidden in full screen, or when a pinned driver makes it pointless.
+- Next, only after real measurements: driver guesses from race data (overtakes, pits, race control), cached results for rewinds, Eco/Balanced modes. Audio transcription and visual car recognition are parked.

@@ -34,21 +34,29 @@ enum CaptionReader {
 
     private static func recognize(_ image: CGImage) async -> BroadcastCue? {
         return await Task.detached(priority: .utility) {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = false
-            request.recognitionLanguages = ["en-US"]
-            request.minimumTextHeight = 0.014
-            let handler = VNImageRequestHandler(cgImage: image, options: [:])
-            do { try handler.perform([request]) } catch { return nil as BroadcastCue? }
-            var lower = [String](), upper = [String]()
-            for box in request.results ?? [] {
-                guard let candidate = box.topCandidates(1).first, candidate.confidence > 0.65 else { continue }
-                let rect = box.boundingBox
-                if rect.midY < 0.37 && rect.minX > 0.22 && rect.midX < 0.92 { lower.append(candidate.string) }
-                if rect.midY > 0.77 && rect.midX < 0.37 { upper.append(candidate.string) }
-            }
-            return BroadcastCue(lower: lower.joined(separator: " "), upper: upper.joined(separator: " "))
+            // Read only the caption strip and the lap/clock corner. Areas are fractions with a bottom-left origin.
+            guard let lower = text(in: CGRect(x: 0.2, y: 0, width: 0.8, height: 0.42), of: image),
+                  let upper = text(in: CGRect(x: 0, y: 0.72, width: 0.6, height: 0.28), of: image) else { return nil as BroadcastCue? }
+            return BroadcastCue(
+                lower: lower.filter { $0.box.midY < 0.37 && $0.box.minX > 0.22 && $0.box.midX < 0.92 }.map(\.text).joined(separator: " "),
+                upper: upper.filter { $0.box.midY > 0.77 && $0.box.midX < 0.37 }.map(\.text).joined(separator: " "))
         }.value
+    }
+
+    private static func text(in area: CGRect, of image: CGImage) -> [(text: String, box: CGRect)]? {
+        let w = CGFloat(image.width), h = CGFloat(image.height)
+        guard let crop = image.cropping(to: CGRect(x: area.minX * w, y: (1 - area.maxY) * h, width: area.width * w, height: area.height * h)) else { return nil }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US"]
+        request.minimumTextHeight = Float(0.014 / area.height)
+        do { try VNImageRequestHandler(cgImage: crop, options: [:]).perform([request]) } catch { return nil }
+        return (request.results ?? []).compactMap { found in
+            guard let best = found.topCandidates(1).first, best.confidence > 0.65 else { return nil }
+            let b = found.boundingBox
+            return (best.string, CGRect(x: area.minX + b.minX * area.width, y: area.minY + b.minY * area.height,
+                                        width: b.width * area.width, height: b.height * area.height))
+        }
     }
 }

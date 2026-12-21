@@ -19,6 +19,7 @@ struct BroadcastMap: View {
     @AppStorage("pitwall.watch.captionAssist") private var autoRead = false
     @State private var captionDriver: String?
     @State private var noCaptions = false
+    @State private var cooling = false
     @State private var automaticOffset: Double?
 
     var body: some View {
@@ -113,7 +114,7 @@ struct BroadcastMap: View {
                     noCaptions = false
                     if !autoRead { captionDriver = nil }
                 } label: {
-                    Label(autoRead && noCaptions ? "No text" : "Auto", systemImage: autoRead ? "text.viewfinder" : "viewfinder")
+                    Label(autoRead && cooling ? "Cooling" : autoRead && noCaptions ? "No text" : "Auto", systemImage: autoRead ? "text.viewfinder" : "viewfinder")
                         .foregroundStyle(autoRead ? Theme.green : .secondary)
                         .font(.caption.bold())
                 }.accessibilityHint("Read broadcast captions on device for driver and timing cues")
@@ -218,20 +219,35 @@ extension BroadcastMap {
         var empty = 0
         var lastMatch = Date.distantPast
         var lastVideo = -1.0
+        var quiet = false
+        var lastLap: Int?
+        cooling = false
         while !Task.isCancelled {
-            do { try await Task.sleep(for: .milliseconds(1800)) } catch { return }
-            guard phase == .active, clock.tick.running, let state = timing else { continue }
+            let power = ProcessInfo.processInfo
+            let wait = ScanPace.seconds(quiet: quiet, lowPower: power.isLowPowerModeEnabled, heat: power.thermalState.rawValue)
+            if cooling != (wait == nil) { cooling = wait == nil }
+            if wait == nil { captionDriver = nil }
+            do { try await Task.sleep(for: .seconds(wait ?? 20)) } catch { return }
+            guard wait != nil, phase == .active, clock.tick.running, !clock.mapHidden, let state = timing else { continue }
+            // A pinned driver ignores captions, and a live or hand-adjusted map ignores the lap clock.
+            if selected != nil && (row.isLive || adjustment != 0) { continue }
             let video = clock.tick.time
             if !row.isLive && (video < lastVideo || video-lastVideo > 6) {
                 captionDriver = nil
                 align = CueAlignment()
             }
             lastVideo = video
+            let began = Date()
             let cue = await CaptionReader.read(clock)
+            PowerLog.shared.scanned(seconds: Date().timeIntervalSince(began))
             guard !Task.isCancelled, abs(clock.tick.time-video) < 5 else { continue }
             if let cue, !cue.caption.isEmpty || cue.remaining != nil || cue.lap != nil {
                 empty = 0
-                if let number = cue.driver(in: state.drivers.mapValues(\.fullName)), selected == nil {
+                let seen = cue.driver(in: state.drivers.mapValues(\.fullName))
+                quiet = (seen == nil || seen == captionDriver) && cue.lap == lastLap
+                    && (cue.remaining == nil || automaticOffset != nil)
+                lastLap = cue.lap
+                if let number = seen, selected == nil {
                     captionDriver = number
                     lastMatch = Date()
                 }
