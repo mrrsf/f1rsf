@@ -322,6 +322,11 @@ private struct LapFrame: UIViewRepresentable {
         config.userContentController.addUserScript(WKUserScript(source: VideoClock.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         config.userContentController.add(context.coordinator, name: "pitClock")
         let web = WKWebView(frame: .zero, configuration: config)
+        // The content-mode preference alone may retain the mobile identity on compact screens.
+        // Use a consistent desktop WebKit profile only for the isolated Suzuka embed.
+        if url.host == "vidsonic.net" {
+            web.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+        }
         web.navigationDelegate = context.coordinator
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
