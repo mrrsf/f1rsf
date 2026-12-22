@@ -63,3 +63,14 @@ let past = CommentaryCue([P("24","ZHOU Guanyu","Alfa Romeo"), P("21","Nyck DE VR
 precondition(past.latest(in: "Zhou")?.drivers == ["24"] && past.latest(in: "de Vries")?.drivers == ["21"])
 precondition(past.latest(in: "Alpha Tauri")?.drivers == ["21", "22"] && past.latest(in: "Ricardo")?.drivers == ["3"])
 print("Commentary name and team tests passed")
+
+precondition(BroadcastCue(lower: "George RUSSELL MERCEDES 223 Kimi ANTONELLI", upper: "").drivers(in: names) == ["63", "12"])
+precondition(BroadcastCue(lower: "ANTONELLI RUSSELL VERSTAPPEN", upper: "").drivers(in: names) == [])
+var sync = CueAlignment()
+let ten = BroadcastCue(lower: "", upper: "LAP 10 / 57")
+let laps: (Int) -> Double? = { Double($0 - 1) * 90 + 200 }
+precondition(sync.jump(ten, video: 2086, offset: 0, lapTime: laps) == nil)
+precondition(sync.jump(ten, video: 2088, offset: 0, lapTime: laps) == 1055 - 2088)
+precondition(sync.jump(ten, video: 2090, offset: 1055 - 2088, lapTime: laps) == nil)
+precondition(sync.jump(BroadcastCue(lower: "", upper: "LAP 16 / 57"), video: 2092, offset: 1055 - 2088, lapTime: laps) == nil)
+print("Battle caption and lap jump tests passed")

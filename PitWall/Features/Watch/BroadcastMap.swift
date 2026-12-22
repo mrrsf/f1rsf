@@ -1,7 +1,16 @@
 import SwiftUI
 
 /// Reuse the driver's selection, track renderer and timing sources from the Live and Replay screens.
+/// Where the race view puts its pieces. With a strip, the map floats over the video.
+struct RacePlacement: Equatable {
+    var map: CGRect
+    var strip: CGRect?
+}
+
 struct BroadcastMap: View {
+    let place: RacePlacement
+    let canFloat: Bool
+    @Binding var floating: Bool
     let row: RacingLap.Session
     @ObservedObject var clock: VideoClock
     let feed: String
@@ -21,65 +30,49 @@ struct BroadcastMap: View {
     @AppStorage("pitwall.watch.useMicrophone") private var microphone = false
     @State private var earRetry = 0
     @StateObject private var ear = CommentaryEar()
-    @State private var captionDriver: String?
+    @State private var captionDrivers: [String] = []
     @State private var blind = false
     @State private var noCaptions = false
     @State private var cooling = false
     @State private var automaticOffset: Double?
 
     var body: some View {
-        VStack(spacing: 0) {
-            if row.isLive {
-                map(live.state)
-                Text(live.state.isConnected ? "Live timing · Video may be delayed" : live.state.statusText)
-                    .font(.caption).foregroundStyle(Theme.secondaryText).padding(6)
-            } else if let problem {
-                Text(problem).font(.callout).multilineTextAlignment(.center)
-                Button("Retry map") { retry += 1 }.padding()
-            } else if let engine, engine.loadingText == nil {
-                map(engine.state)
-                HStack {
-                    Text(automaticOffset == nil ? "Video sync" : "Auto sync").font(.caption.bold())
-                    Spacer()
-                    Menu {
-                        ForEach([-60,-10,-1,1,10,60], id: \.self) { step in
-                            Button(String(format: "%+d seconds", step)) { change(adjustment + Double(step)) }
-                        }
-                        if let total = engine.state.totalLaps, total > 0, total < 500 {
-                            Menu("Match start of lap") {
-                                ForEach(1...total, id: \.self) { lap in
-                                    Button("Lap \(lap)") {
-                                        guard let at = engine.lapStart(lap), let origin = row.timestamp else { return }
-                                        change(at.timeIntervalSince(origin) - clock.tick.time - baseOffset)
-                                    }
-                                }
-                            }
-                        }
-                        Button("Reset offset") { change(0) }
-                    } label: {
-                        Label(String(format: "Adjust %+.0fs", adjustment), systemImage: "slider.horizontal.3")
-                    }
-                }.font(.subheadline).padding(10).background(Theme.card)
+        ZStack(alignment: .topLeading) {
+            Color.clear.allowsHitTesting(false)
+            if let strip = place.strip {
+                floatingMap
+                    .frame(width: place.map.width, height: place.map.height)
+                    .background(Color.black.opacity(0.5))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .offset(x: place.map.minX, y: place.map.minY)
+                    .animation(.snappy, value: place.map.minY)
+                stripContent
+                    .frame(width: strip.width, height: strip.height, alignment: .top)
+                    .background(Theme.background)
+                    .offset(x: strip.minX, y: strip.minY)
             } else {
-                ProgressView(engine?.loadingText ?? "Finding session map…")
+                panel
+                    .frame(width: place.map.width, height: place.map.height)
+                    .background(Theme.background)
+                    .clipped()
+                    .offset(x: place.map.minX, y: place.map.minY)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
         .task(id: retry) {
             adjustment = UserDefaults.standard.double(forKey: syncKey)
+            automaticOffset = savedOffset
             await load()
             if !Task.isCancelled { follow(force: true) }
         }
         .onChange(of: feed) { _, _ in
-            automaticOffset = nil
-            captionDriver = nil
+            captionDrivers = []
             adjustment = UserDefaults.standard.double(forKey: syncKey)
+            automaticOffset = savedOffset
             follow(force: true)
         }
         .onChange(of: clock.tick) { _, _ in follow() }
         .onChange(of: activeDrivers) { _, drivers in engine?.selectedDrivers = drivers }
-        .onChange(of: selected) { _, driver in if driver != nil { captionDriver = nil } }
+        .onChange(of: selected) { _, driver in if driver != nil { captionDrivers = [] } }
         .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
         .task(id: "\(autoRead)-\(listen)-\(microphone)-\(earRetry)") {
             guard autoRead, listen else { return }
@@ -95,8 +88,18 @@ struct BroadcastMap: View {
         }
     }
 
+    /// The offset confirmed by a lap change last time, so this recording opens in step.
+    private var savedKey: String { "pitwall.autosync." + row.id + "." + feed }
+    private var savedOffset: Double? {
+        adjustment == 0 && !row.isLive ? UserDefaults.standard.object(forKey: savedKey) as? Double : nil
+    }
+
+    /// Adjust from wherever the map is now, including any automatic sync.
+    private func nudge(_ step: Double) { change((automaticOffset ?? baseOffset) - baseOffset + adjustment + step) }
+
     private func change(_ value: Double) {
         automaticOffset = nil
+        if value == 0 { UserDefaults.standard.removeObject(forKey: savedKey) }
         adjustment = value
         UserDefaults.standard.set(value, forKey: syncKey)
         follow(force: true)
@@ -115,16 +118,163 @@ struct BroadcastMap: View {
         if moving && !engine.isPlaying { engine.play() }
     }
 
-    private func map(_ state: SessionState) -> some View {
+    /// The timing to show, once it has loaded.
+    private var shown: SessionState? {
+        if row.isLive { return live.state }
+        guard problem == nil, let engine, engine.loadingText == nil else { return nil }
+        return engine.state
+    }
+
+    /// Beside or under the video.
+    private var panel: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(state.positionsAreExact ? "GPS" : "Estimated").font(.caption2.bold())
-                if let lap = state.currentLap { Text("Lap \(lap)").font(.caption.bold()) }
-                Spacer(minLength: 0)
+            if let state = shown {
+                HStack(spacing: 8) {
+                    lapLabel(state)
+                    Spacer(minLength: 0)
+                    controls
+                }.padding(.horizontal, 10).padding(.vertical, 4).background(Theme.card)
+                if autoRead, listen, let note = earNote {
+                    Text(note).font(.caption2).foregroundStyle(Theme.secondaryText)
+                        .frame(maxWidth: .infinity).padding(.vertical, 3).background(Theme.card)
+                }
+                chart(state)
+                ForEach(activeDrivers, id: \.self) { readout(state, $0) }
+                HStack {
+                    if row.isLive { liveNote } else { syncMenu }
+                    Spacer(minLength: 0)
+                }.padding(.horizontal, 10).padding(.vertical, 7).background(Theme.card)
+            } else { waiting }
+        }
+    }
+
+    private var floatingMap: some View {
+        ZStack(alignment: .topTrailing) {
+            if let state = shown { chart(state) } else { waiting }
+            layoutButton.background(.black.opacity(0.35), in: Circle()).padding(4)
+        }
+    }
+
+    /// Under the full-width video: who's in focus, then the controls.
+    private var stripContent: some View {
+        VStack(spacing: 0) {
+            if let state = shown {
+                Group {
+                    if activeDrivers.isEmpty { leaders(state) }
+                    else {
+                        HStack(spacing: 1) { ForEach(activeDrivers, id: \.self) { readout(state, $0) } }
+                    }
+                }.frame(height: 50)
+                HStack(spacing: 14) {
+                    lapLabel(state)
+                    if row.isLive { liveNote } else { syncMenu }
+                    if autoRead, listen, let note = earNote {
+                        Text(note).font(.caption2).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    controls
+                }.padding(.horizontal, 12).frame(height: 38)
+            }
+        }
+    }
+
+    @ViewBuilder private var waiting: some View {
+        VStack(spacing: 8) {
+            if let problem {
+                Text(problem).font(.caption).multilineTextAlignment(.center)
+                Button("Retry map") { retry += 1 }.font(.caption.bold())
+            } else {
+                ProgressView()
+                Text(engine?.loadingText ?? "Finding session map…").font(.caption2).foregroundStyle(Theme.secondaryText)
+            }
+        }.padding(8).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private func chart(_ state: SessionState) -> some View {
+        if showTower {
+            TimingTowerView(state: state, selected: $selected, wide: false, favoriteCode: settings.favoriteDriverCode)
+        } else {
+            TrackMapView(state: state, selected: $selected, favoriteCode: settings.favoriteDriverCode,
+                         broadcastDrivers: Set(selected == nil ? activeDrivers : [])).clipped()
+        }
+    }
+
+    private func readout(_ state: SessionState, _ number: String) -> some View {
+        DriverReadout(state: state, number: number, source: selected != nil ? "PINNED" : !captionDrivers.isEmpty ? "ON TV" : "MENTIONED") {
+            selected = nil
+            captionDrivers = []
+            ear.clear()
+        }
+    }
+
+    /// Nobody in focus, so show the front of the race. Tap to pin.
+    private func leaders(_ state: SessionState) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 18) {
+                ForEach(state.rows.prefix(10)) { car in
+                    Button { selected = car.number } label: {
+                        HStack(spacing: 5) {
+                            Text("\(car.position)").foregroundStyle(Theme.secondaryText)
+                            Capsule().fill(state.drivers[car.number]?.color ?? .gray).frame(width: 3, height: 22)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(state.drivers[car.number]?.tla ?? car.number).bold()
+                                if !car.interval.isEmpty { Text(car.interval).font(.caption2).foregroundStyle(Theme.secondaryText) }
+                            }
+                        }.font(.subheadline.monospacedDigit())
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.horizontal, 12)
+        }.frame(maxHeight: .infinity).background(Theme.card)
+    }
+
+    private func lapLabel(_ state: SessionState) -> some View {
+        HStack(spacing: 8) {
+            if !state.positionsAreExact { Text("Estimated").font(.caption2.bold()) }
+            if let lap = state.currentLap { Text("Lap \(lap)").font(.caption.bold().monospacedDigit()) }
+        }
+    }
+
+    private var liveNote: some View {
+        Text(live.state.isConnected ? "Live timing · Video may be delayed" : live.state.statusText)
+            .font(.caption).foregroundStyle(Theme.secondaryText).lineLimit(1)
+    }
+
+    private var syncMenu: some View {
+        Menu {
+            ForEach([-60,-10,-1,1,10,60], id: \.self) { step in
+                Button(String(format: "%+d seconds", step)) { nudge(Double(step)) }
+            }
+            if let engine, let total = engine.state.totalLaps, total > 0, total < 500 {
+                Menu("Match start of lap") {
+                    ForEach(1...total, id: \.self) { lap in
+                        Button("Lap \(lap)") {
+                            guard let at = engine.lapStart(lap), let origin = row.timestamp else { return }
+                            change(at.timeIntervalSince(origin) - clock.tick.time - baseOffset)
+                        }
+                    }
+                }
+            }
+            Button("Reset sync") { change(0) }
+        } label: {
+            Label(adjustment != 0 ? "Synced by you" : automaticOffset != nil ? "Auto sync" : "Sync map",
+                  systemImage: automaticOffset != nil && adjustment == 0 ? "checkmark.circle" : "slider.horizontal.3").font(.caption.bold())
+        }
+    }
+
+    @ViewBuilder private var layoutButton: some View {
+        if canFloat {
+            Button { withAnimation(.snappy) { floating.toggle() } } label: {
+                Image(systemName: floating ? "rectangle.split.2x1" : "pip").font(.caption.bold()).frame(width: 30, height: 30)
+            }.accessibilityLabel(floating ? "Map beside the video" : "Map over the video")
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
                 Button {
                     autoRead.toggle()
                     noCaptions = false
-                    if !autoRead { captionDriver = nil }
+                    if !autoRead { captionDrivers = [] }
                 } label: {
                     Label(autoLabel, systemImage: autoRead ? "text.viewfinder" : "viewfinder")
                         .foregroundStyle(autoRead ? Theme.green : .secondary)
@@ -151,28 +301,11 @@ struct BroadcastMap: View {
                             .font(.caption.bold()).frame(width: 28, height: 28)
                     }.accessibilityLabel("Commentary listening")
                 }
+                if !floating || !canFloat { layoutButton }
                 Picker("View", selection: $showTower) {
                     Image(systemName: "map").accessibilityLabel("Track map").tag(false)
                     Image(systemName: "list.number").accessibilityLabel("Timing tower").tag(true)
                 }.pickerStyle(.segmented).frame(width: 90)
-            }.padding(.horizontal, 10).padding(.vertical, 4).background(Theme.card)
-            if autoRead, listen, let note = earNote {
-                Text(note).font(.caption2).foregroundStyle(Theme.secondaryText)
-                    .frame(maxWidth: .infinity).padding(.vertical, 3).background(Theme.card)
-            }
-            if showTower {
-                TimingTowerView(state: state, selected: $selected, wide: false, favoriteCode: settings.favoriteDriverCode)
-            } else {
-                TrackMapView(state: state, selected: $selected, favoriteCode: settings.favoriteDriverCode,
-                             broadcastDrivers: Set(selected == nil ? activeDrivers : [])).clipped()
-            }
-            ForEach(activeDrivers, id: \.self) { number in
-                DriverReadout(state: state, number: number, source: selected != nil ? "PINNED" : captionDriver != nil ? "ON TV" : "MENTIONED") {
-                    selected = nil
-                    captionDriver = nil
-                    ear.clear()
-                }
-            }
         }
     }
 
@@ -247,10 +380,10 @@ struct SessionVideoButton: View {
 
 extension BroadcastMap {
     private var timing: SessionState? { row.isLive ? live.state : engine?.state }
-    /// A pinned driver, then an on-screen caption, then whoever the commentators named (two for a team).
+    /// A pinned driver, then an on-screen caption (two in a battle), then whoever the commentators named (two for a team).
     private var activeDrivers: [String] {
-        if let one = selected ?? captionDriver { return [one] }
-        return ear.drivers
+        if let selected { return [selected] }
+        return captionDrivers.isEmpty ? ear.drivers : captionDrivers
     }
     private var autoLabel: String {
         guard autoRead else { return "Auto" }
@@ -271,8 +404,7 @@ extension BroadcastMap {
     }
 
     @MainActor private func readCaptions() async {
-        captionDriver = nil
-        automaticOffset = nil
+        captionDrivers = []
         guard autoRead else { return }
         var align = CueAlignment()
         var empty = 0
@@ -285,14 +417,14 @@ extension BroadcastMap {
             let power = ProcessInfo.processInfo
             let wait = ScanPace.seconds(quiet: quiet, lowPower: power.isLowPowerModeEnabled, heat: power.thermalState.rawValue)
             if cooling != (wait == nil) { cooling = wait == nil }
-            if wait == nil { captionDriver = nil }
+            if wait == nil { captionDrivers = [] }
             do { try await Task.sleep(for: .seconds(wait ?? 20)) } catch { return }
             guard wait != nil, phase == .active, clock.tick.running, !clock.mapHidden, let state = timing else { continue }
             // A pinned driver ignores captions, and a live or hand-adjusted map ignores the lap clock.
             if selected != nil && (row.isLive || adjustment != 0) { continue }
             let video = clock.tick.time
             if !row.isLive && (video < lastVideo || video-lastVideo > 6) {
-                captionDriver = nil
+                captionDrivers = []
                 align = CueAlignment()
             }
             lastVideo = video
@@ -306,27 +438,33 @@ extension BroadcastMap {
             guard !Task.isCancelled, abs(clock.tick.time-video) < 5 else { continue }
             if let cue, !cue.caption.isEmpty || cue.remaining != nil || cue.lap != nil {
                 empty = 0
-                let seen = cue.driver(in: state.drivers.mapValues(\.fullName))
-                quiet = (seen == nil || seen == captionDriver) && cue.lap == lastLap
+                let seen = cue.drivers(in: state.drivers.mapValues(\.fullName))
+                if let lap = cue.lap, lap != lastLap { AppLog.add("captions", "Broadcast lap \(lap), map lap \(state.currentLap ?? 0)") }
+                quiet = (seen.isEmpty || seen == captionDrivers) && cue.lap == lastLap
                     && (cue.remaining == nil || automaticOffset != nil)
-                lastLap = cue.lap
-                if let number = seen, selected == nil {
-                    if captionDriver != number {
-                        AppLog.add("captions", "\(state.drivers[number]?.fullName ?? number) on screen (read \"\(cue.caption.prefix(60))\")")
+                if cue.lap != nil { lastLap = cue.lap }
+                if !seen.isEmpty, selected == nil {
+                    if captionDrivers != seen {
+                        let who = seen.map { state.drivers[$0]?.fullName ?? $0 }.joined(separator: " + ")
+                        AppLog.add("captions", "\(who) on screen (read \"\(cue.caption.prefix(60))\")")
                     }
-                    captionDriver = number
+                    captionDrivers = seen
                     lastMatch = Date()
                 }
-                if let engine, let origin = row.timestamp, engine.loadingText == nil,
-                   let offset = align.correction(cue, video: video, practice: row.type?.hasPrefix("fp") == true,
-                       lapTime: { engine.lapStart($0)?.timeIntervalSince(origin) }),
-                   abs(offset) < 5400, adjustment == 0,
-                   abs(offset - (automaticOffset ?? baseOffset)) > 2 {
-                    automaticOffset = offset
-                    follow(force: true)
+                if let engine, let origin = row.timestamp, engine.loadingText == nil, adjustment == 0 {
+                    let lapTime: (Int) -> Double? = { engine.lapStart($0)?.timeIntervalSince(origin) }
+                    let current = automaticOffset ?? baseOffset
+                    let rough = align.jump(cue, video: video, offset: current, lapTime: lapTime)
+                    let exact = align.correction(cue, video: video, practice: row.type?.hasPrefix("fp") == true, lapTime: lapTime)
+                    if let exact, abs(exact) < 5400 { UserDefaults.standard.set(exact, forKey: savedKey) }
+                    if let offset = exact ?? rough, abs(offset) < 5400, abs(offset - current) > 2 {
+                        AppLog.add("captions", "Map moved \(Int(offset - current))s to match the broadcast (\(exact != nil ? "exact" : "right lap"))")
+                        automaticOffset = offset
+                        follow(force: true)
+                    }
                 }
             } else { empty += 1 }
-            if Date().timeIntervalSince(lastMatch) > 8 { captionDriver = nil }
+            if Date().timeIntervalSince(lastMatch) > 8 { captionDrivers = [] }
             if empty >= 8 {
                 noCaptions = true
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }

@@ -19,6 +19,18 @@ struct BroadcastCue {
         return matches.count == 1 ? matches.first?.key : nil
     }
 
+    /// One driver, or two for a head-to-head caption, in reading order. More than two is a list, not a caption.
+    func drivers(in names: [String: String]) -> [String] {
+        let words = Self.words(caption)
+        let found = names.compactMap { number, name -> (Int, String)? in
+            let parts = Self.words(name)
+            guard let surname = parts.first(where: { CommentaryCue.people[$0] != nil }) ?? parts.last, surname.count >= 3,
+                  let at = words.firstIndex(of: surname) else { return nil }
+            return (at, number)
+        }.sorted { $0.0 < $1.0 }.map(\.1)
+        return found.count <= 2 ? found : []
+    }
+
     init(lower: String, upper: String) {
         caption = lower
         let text = upper.uppercased().filter { !$0.isWhitespace }
@@ -35,6 +47,20 @@ struct BroadcastCue {
 /// Confirm a changing clock or a lap transition before adjusting a replay.
 struct CueAlignment {
     var previous: (cue: BroadcastCue, video: Double)?
+    private var steady: (lap: Int, video: Double)?
+
+    /// The map is on a different lap from the broadcast. Two matching readings are enough to jump to the middle
+    /// of the right lap; the next lap change then makes it exact.
+    mutating func jump(_ cue: BroadcastCue, video: Double, offset: Double, lapTime: (Int) -> Double?) -> Double? {
+        guard let lap = cue.lap else { return nil }
+        defer { steady = (lap, video) }
+        guard let steady, steady.lap == lap, video - steady.video > 0.3, video - steady.video < 12,
+              let start = lapTime(lap) else { return nil }
+        let end = lapTime(lap + 1) ?? start + 90
+        let now = video + offset
+        guard end > start, now < start - 3 || now > end + 3 else { return nil }
+        return (start + end) / 2 - video
+    }
     mutating func correction(_ cue: BroadcastCue, video: Double, practice: Bool,
                              lapTime: (Int) -> Double?) -> Double? {
         defer { previous = (cue, video) }

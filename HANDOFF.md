@@ -83,6 +83,13 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - CONFIRMED on his phone: weellz.live returns an all-black picture, so captions can't be read there.
 - The "Watch navigation on iPhone" workflow has failed on every run so far (no tab bar found).
 
+### Race layout and lap sync (22 Dec 2026)
+
+- `RacingLapPlayer.arrange` places everything in one ZStack (so the web view is never rebuilt): Duo inner landscape = full-width video, floating map top right, strip underneath with the driver readout or leaders; other landscape = 66/34 side by side; portrait = map underneath. The button on the map switches floating/side. Controls fade after 4 s; tap the video to bring them back.
+- His 1.0.31 log confirmed direct audio and captions work on his phone. His screenshot showed broadcast lap 10 against map lap 21.
+- `CueAlignment.jump`: two matching lap readings on the wrong lap move the map to the middle of the right lap; the next lap change makes it exact and is saved per recording (`pitwall.autosync.*`).
+- Captions naming two drivers highlight both.
+
 ## Battery and heat (22 Dec 2026)
 
 - `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.

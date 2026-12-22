@@ -5,6 +5,7 @@ import SafariServices
 struct RacingLapPlayer: View {
     let row: RacingLap.Session
     @AppStorage("pitwall.player.showMap") private var showMap = true
+    @AppStorage("pitwall.player.floatingMap") private var floating = true
     @State private var dragDown: CGFloat = 0
     @State private var immersive = false
     @State private var chrome = true
@@ -123,88 +124,100 @@ struct RacingLapPlayer: View {
             })
     }
 
+    /// The race gets the width. The map floats over it when there's room for a strip underneath (the Duo's inner
+    /// screen), sits beside it in landscape, and sits under it in portrait.
+    private func arrange(_ size: CGSize, controls: Bool) -> (video: CGRect, map: RacePlacement, canFloat: Bool) {
+        let w = size.width, h = size.height, full = w * 9 / 16
+        guard showMap, w > 1, h > 1 else {
+            let width = min(w, h * 16 / 9)
+            return (CGRect(x: (w - width) / 2, y: (h - width * 9 / 16) / 2, width: width, height: width * 9 / 16),
+                    RacePlacement(map: CGRect(origin: .zero, size: size)), false)
+        }
+        if w <= h {
+            let top = min(full, h * 0.6)
+            return (CGRect(x: 0, y: 0, width: w, height: top),
+                    RacePlacement(map: CGRect(x: 0, y: top, width: w, height: h - top)), false)
+        }
+        let tall = min(full, h - 88), canFloat = tall >= full * 0.9
+        if canFloat && floating {
+            let width = tall * 16 / 9, video = CGRect(x: (w - width) / 2, y: 0, width: width, height: tall)
+            let mapWidth = min(300, max(190, w * 0.29)), mapHeight = min(mapWidth * 0.82, tall * 0.46)
+            // Top right is clear of the timing tower (left) and driver captions (bottom).
+            return (video, RacePlacement(map: CGRect(x: w - mapWidth - 10, y: controls ? 54 : 10, width: mapWidth, height: mapHeight),
+                                         strip: CGRect(x: 0, y: tall, width: w, height: h - tall)), true)
+        }
+        let width = min(w * 0.66, h * 16 / 9, w - 210), height = width * 9 / 16
+        return (CGRect(x: 0, y: (h - height) / 2, width: width, height: height),
+                RacePlacement(map: CGRect(x: width, y: 0, width: w - width, height: h)), canFloat)
+    }
+
     var body: some View {
         GeometryReader { geo in
             let side = geo.size.width > geo.size.height
-            let split = !immersive && showMap
             let insets = geo.safeAreaInsets
-            let extraWidth = immersive ? insets.leading + insets.trailing : 0
-            let extraHeight = immersive ? insets.top + insets.bottom : 0
-            let width = geo.size.width * (side && split ? 0.56 : 1)
-            let available = geo.size.height * (!side && split ? 0.5 : 1)
-            let layout = side ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            layout {
-                VStack(spacing: 0) {
-                    if !immersive { header }
-                    let height = immersive ? available : max(1, min(width * 9 / 16, available - 126))
-                    // The video can reach the glass. Keep buttons in the safe area on either display.
-                    let canvasWidth = width + extraWidth
-                    let canvasHeight = height + extraHeight
-                    let zoom = immersive && fill && clock.ready && canvasWidth > 0 && canvasHeight > 0 ? max(canvasWidth / canvasHeight * 9 / 16, canvasHeight / canvasWidth * 16 / 9) : 1
-                    picture
-                        .frame(width: canvasWidth, height: canvasHeight)
-                        .scaleEffect(zoom)
-                        .frame(width: canvasWidth, height: canvasHeight)
-                        .clipped()
-                        .offset(x: immersive ? (insets.trailing - insets.leading) / 2 : 0,
-                                y: immersive ? (insets.bottom - insets.top) / 2 : 0)
-                        .frame(width: width, height: height)
-                        .overlay {
-                            if immersive && clock.tick.running {
-                                Color.clear.contentShape(Rectangle()).onTapGesture { chrome.toggle() }
-                            }
-                        }
-                        .overlay(alignment: .topLeading) {
-                            if immersive && (chrome || !clock.tick.running) {
-                                Button {
-                                    immersive = false
-                                    rotate(true)
-                                } label: {
-                                    Image(systemName: "arrow.down.right.and.arrow.up.left").padding(12).background(.ultraThinMaterial, in: Circle())
-                                }.padding(8).accessibilityLabel("Exit full screen")
-                            }
-                        }
-                        .overlay(alignment: .topTrailing) {
-                            if immersive && (chrome || !clock.tick.running) {
-                                Button { fill.toggle() } label: {
-                                    Label(fill ? "Fit" : "Fill", systemImage: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                                        .font(.subheadline.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
-                                }.padding(8)
-                            }
-                        }
-                        .overlay(alignment: .bottom) {
-                            if immersive && (chrome || !clock.tick.running) {
-                                TransportBar(clock: clock, live: row.isLive, overlay: true)
-                            }
-                        }
-                    if !immersive {
-                        TransportBar(clock: clock, live: row.isLive)
-                        if !side && !split && !feeds.isEmpty && feeds.count <= 2 {
-                            Picker("Commentary", selection: Binding(get: { index }, set: { choose($0) })) {
-                                ForEach(feeds.indices, id: \.self) { i in Text(feeds[i].name).tag(i) }
-                            }.pickerStyle(.segmented).padding()
-                        } else if !side && !split && feeds.indices.contains(index) {
-                            Text(feeds[index].name).font(.caption).foregroundStyle(.secondary).padding(8)
+            let controls = chrome || !clock.tick.running || !clock.ready
+            let plan = arrange(geo.size, controls: controls)
+            let box = immersive ? CGRect(origin: .zero, size: geo.size) : plan.video
+            // In full screen the video can reach the glass. Keep buttons in the safe area on either display.
+            let canvasWidth = box.width + (immersive ? insets.leading + insets.trailing : 0)
+            let canvasHeight = box.height + (immersive ? insets.top + insets.bottom : 0)
+            let zoom = immersive && fill && clock.ready && canvasWidth > 0 && canvasHeight > 0 ? max(canvasWidth / canvasHeight * 9 / 16, canvasHeight / canvasWidth * 16 / 9) : 1
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                picture
+                    .frame(width: canvasWidth, height: canvasHeight)
+                    .scaleEffect(zoom)
+                    .frame(width: canvasWidth, height: canvasHeight)
+                    .clipped()
+                    .offset(x: immersive ? (insets.trailing - insets.leading) / 2 : 0,
+                            y: immersive ? (insets.bottom - insets.top) / 2 : 0)
+                    .frame(width: box.width, height: box.height)
+                    .overlay {
+                        if clock.ready && clock.tick.running {
+                            Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } }
                         }
                     }
-                }
-                .frame(width: width, height: available, alignment: !side && split ? .top : .center)
+                    .offset(x: box.minX, y: box.minY)
                 if showMap {
-                    BroadcastMap(row: row, clock: clock, feed: feeds.indices.contains(index) ? feeds[index].name : "")
-                        .frame(width: immersive ? max(240, geo.size.width * 0.44) : geo.size.width - (side ? width : 0),
-                               height: immersive ? geo.size.height : geo.size.height - (side ? 0 : available))
-                        .frame(width: immersive ? 0 : nil, height: immersive ? 0 : nil)
-                        .clipped().opacity(immersive ? 0 : 1).accessibilityHidden(immersive)
+                    BroadcastMap(place: plan.map, canFloat: plan.canFloat, floating: $floating,
+                                 row: row, clock: clock, feed: feeds.indices.contains(index) ? feeds[index].name : "")
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .opacity(immersive ? 0 : 1).allowsHitTesting(!immersive).accessibilityHidden(immersive)
                 }
+                // Faded rather than removed, so an open menu isn't closed when the controls hide.
+                VStack(spacing: 0) {
+                    if immersive {
+                        HStack {
+                            Button {
+                                immersive = false
+                                rotate(true)
+                            } label: {
+                                Image(systemName: "arrow.down.right.and.arrow.up.left").padding(12).background(.ultraThinMaterial, in: Circle())
+                            }.accessibilityLabel("Exit full screen")
+                            Spacer()
+                            Button { fill.toggle() } label: {
+                                Label(fill ? "Fit" : "Fill", systemImage: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                                    .font(.subheadline.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
+                            }
+                        }.padding(8)
+                    } else {
+                        header.background(Color.black.opacity(0.55))
+                    }
+                    Spacer(minLength: 0).allowsHitTesting(false)
+                    TransportBar(clock: clock, live: row.isLive, overlay: true)
+                }
+                .frame(width: box.width, height: box.height)
+                .opacity(controls ? 1 : 0).allowsHitTesting(controls).accessibilityHidden(!controls)
+                .offset(x: box.minX, y: box.minY)
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .statusBarHidden(side)
             .persistentSystemOverlays(side ? .hidden : .automatic)
         }
         .task(id: "\(immersive)-\(chrome)-\(clock.tick.running)-\(clock.qualityOpen)-\(clock.scrubbing)") {
-            guard immersive, chrome, clock.tick.running, !clock.qualityOpen, !clock.scrubbing else { return }
+            guard chrome, clock.tick.running, !clock.qualityOpen, !clock.scrubbing else { return }
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            chrome = false
+            withAnimation(.easeOut(duration: 0.3)) { chrome = false }
         }
         .offset(y: dragDown)
         .background(Color.black.ignoresSafeArea())
