@@ -21,24 +21,45 @@ precondition(ScanPace.seconds(quiet:false, lowPower:true, heat:0) == 4.5)
 precondition(ScanPace.seconds(quiet:false, lowPower:false, heat:3) == nil)
 print("Scan pace tests passed")
 
-let grid = ["12":"Kimi ANTONELLI", "63":"George RUSSELL", "1":"Max VERSTAPPEN", "81":"Oscar PIASTRI", "4":"Lando NORRIS",
-            "16":"Charles LECLERC", "44":"Lewis HAMILTON", "55":"Carlos SAINZ", "87":"Oliver BEARMAN", "10":"Pierre GASLY",
-            "27":"Nico HULKENBERG", "11":"Sergio PEREZ", "43":"Franco COLAPINTO", "23":"Alexander ALBON", "18":"Lance STROLL"]
-func said(_ text: String) -> String? { CommentaryCue.latest(in: text, names: grid)?.driver }
-precondition(said("and here comes Antonelli") == "12")
-precondition(said("Anton Elly is closing on") == "12")
-precondition(said("Verstappen goes round the outside of Russell") == "63")
-precondition(said("ver stappen is catching him") == "1")
-precondition(said("for stappen into the pits") == "1")
-precondition(said("Russell's tyres are gone") == "63")
-precondition(said("a pastry move down the inside") == "81")
-precondition(said("Hülkenberg in the points") == "27")
-precondition(said("Le Clerk locks up") == "16")
-precondition(said("Max is flying") == "1")
-precondition(said("he needs max power here") == nil)
-precondition(said("the German Grand Prix was a saint of a race") == nil)
-precondition(said("and it's a really long straight, the strong wind is making the car very hard to land on the throttle") == nil)
-precondition(said("Antonelli " + String(repeating: "and so on ", count: 8)) == nil)
-precondition(said("") == nil)
-precondition(CommentaryCue.vocabulary(grid).contains("Kimi Antonelli"))
-print("Commentary name tests passed")
+func P(_ n: String, _ name: String, _ team: String) -> CommentaryCue.Person { .init(number: n, name: name, team: team) }
+let grid = CommentaryCue([P("1","Lando NORRIS","McLaren"), P("81","Oscar PIASTRI","McLaren"), P("3","Max VERSTAPPEN","Red Bull Racing"),
+    P("6","Isack HADJAR","Red Bull Racing"), P("12","Kimi ANTONELLI","Mercedes"), P("63","George RUSSELL","Mercedes"),
+    P("16","Charles LECLERC","Ferrari"), P("44","Lewis HAMILTON","Ferrari"), P("55","Carlos SAINZ","Williams"), P("23","Alexander ALBON","Williams"),
+    P("87","Oliver BEARMAN","Haas F1 Team"), P("51","Rafael CAMARA","Haas F1 Team"), P("10","Pierre GASLY","Alpine"), P("43","Franco COLAPINTO","Alpine"),
+    P("27","Nico HULKENBERG","Audi"), P("5","Gabriel BORTOLETO","Audi"), P("11","Sergio PEREZ","Cadillac"), P("77","Valtteri BOTTAS","Cadillac"),
+    P("30","Liam LAWSON","Racing Bulls"), P("41","Arvid LINDBLAD","Racing Bulls"), P("14","Fernando ALONSO","Aston Martin"), P("18","Lance STROLL","Aston Martin")])
+func check(_ text: String, _ want: [String], line: Int = #line) {
+    let got = grid.latest(in: text)?.drivers ?? []
+    if got != want { print("FAIL line \(line): \(text) -> \(got), wanted \(want)"); exit(1) }
+}
+for (text, n) in [("and Norris", "1"), ("nor is closes in", "1"), ("Morris on the inside", "1"), ("Norris's tyres", "1"), ("Lando", "1"), ("Lando Norris", "1"),
+    ("and here comes Antonelli", "12"), ("Anton Elly is closing on", "12"), ("Kimi", "12"), ("Verstappen goes round the outside of Russell", "63"),
+    ("ver stappen is catching him", "3"), ("for stappen into the pits", "3"), ("Russell's tyres are gone", "63"), ("a pastry move", "81"),
+    ("Hülkenberg in the points", "27"), ("the Hulk", "27"), ("Le Clerk locks up", "16"), ("Max is flying", "3"), ("Checo", "11"), ("Ollie", "87"),
+    ("Isaac", "6"), ("Alex", "23"), ("Fernando", "14"), ("cola pinto", "43"), ("Camara", "51")] { check(text, [n]) }
+check("the two Ferraris", ["16", "44"])
+check("Mercedes have a problem", ["12", "63"])
+check("the Red Bull", ["3", "6"])
+check("the Racing Bulls", ["30", "41"])
+check("Red Bull Racing", ["3", "6"])
+check("both Aston Martins", ["14", "18"])
+check("the McLarens", ["1", "81"])
+check("Haas", ["51", "87"])
+check("Leclerc in the Ferrari", ["16"])
+check("Russell's Mercedes", ["63"])
+check("the Ferrari of Hamilton", ["44"])
+check("Verstappen behind the Mercedes", ["12", "63"])
+check("that Mercedes engine", [])
+check("he needs max power here", [])
+check("the onboard camera at the German Grand Prix was a saint of a race", [])
+check("a really long straight, the strong wind is making the car very hard to land on the throttle", [])
+check("Ricciardo", [])
+check("Antonelli " + String(repeating: "and so on ", count: 8), [])
+check("", [])
+precondition(grid.latest(in: ["Antonelli and then noise", "Antonelli and then Norris"])?.drivers == ["1"])
+precondition(grid.latest(in: ["Antonelli", "Norris"])?.drivers == ["12"])
+precondition(grid.vocabulary.contains("Norris") && grid.vocabulary.contains("Lando Norris") && grid.vocabulary.contains("Ferrari"))
+let past = CommentaryCue([P("24","ZHOU Guanyu","Alfa Romeo"), P("21","Nyck DE VRIES","AlphaTauri"), P("22","Yuki TSUNODA","AlphaTauri"), P("3","Daniel RICCIARDO","RB")])
+precondition(past.latest(in: "Zhou")?.drivers == ["24"] && past.latest(in: "de Vries")?.drivers == ["21"])
+precondition(past.latest(in: "Alpha Tauri")?.drivers == ["21", "22"] && past.latest(in: "Ricardo")?.drivers == ["3"])
+print("Commentary name and team tests passed")

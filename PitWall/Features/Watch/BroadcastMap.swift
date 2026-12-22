@@ -18,6 +18,8 @@ struct BroadcastMap: View {
     @State private var showTower = false
     @AppStorage("pitwall.watch.captionAssist") private var autoRead = false
     @AppStorage("pitwall.watch.listen") private var listen = true
+    @AppStorage("pitwall.watch.useMicrophone") private var microphone = false
+    @State private var earRetry = 0
     @StateObject private var ear = CommentaryEar()
     @State private var captionDriver: String?
     @State private var blind = false
@@ -76,14 +78,15 @@ struct BroadcastMap: View {
             follow(force: true)
         }
         .onChange(of: clock.tick) { _, _ in follow() }
-        .onChange(of: activeDriver) { _, driver in engine?.selectedDriver = driver }
+        .onChange(of: activeDrivers) { _, drivers in engine?.selectedDrivers = drivers }
         .onChange(of: selected) { _, driver in if driver != nil { captionDriver = nil } }
         .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
-        .task(id: "\(autoRead)-\(listen)") {
+        .task(id: "\(autoRead)-\(listen)-\(microphone)-\(earRetry)") {
             guard autoRead, listen else { return }
             await ear.run(clock: clock,
                           wanted: { selected == nil && !clock.mapHidden && phase == .active && ProcessInfo.processInfo.thermalState != .critical },
-                          drivers: { timing?.drivers.mapValues(\.fullName) ?? [:] })
+                          microphone: microphone,
+                          people: { timing?.drivers.values.map { .init(number: $0.number, name: $0.fullName, team: $0.teamName) } ?? [] })
         }
         .onDisappear { engine?.pause() }
         .onChange(of: phase) { _, value in
@@ -128,15 +131,20 @@ struct BroadcastMap: View {
                         .font(.caption.bold())
                 }.accessibilityHint("Highlight drivers from broadcast captions and commentary, on device")
                 if autoRead {
-                    Button {
-                        if listen && ear.status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        } else { listen.toggle() }
+                    Menu {
+                        Toggle("Listen to commentary", isOn: $listen)
+                        Toggle("Use the microphone instead", isOn: $microphone)
+                        if ear.status == .blocked {
+                            Button("Try direct audio again") { clock.forgetAudioBlocked(); earRetry += 1 }
+                        }
+                        if ear.status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                            Button("Open Settings") { UIApplication.shared.open(url) }
+                        }
                     } label: {
                         Image(systemName: listen && ear.status != .denied ? "ear.fill" : "ear")
                             .foregroundStyle(ear.status == .listening ? Theme.green : .secondary)
                             .font(.caption.bold()).frame(width: 28, height: 28)
-                    }.accessibilityLabel(listen ? "Stop listening to commentary" : "Listen to commentary")
+                    }.accessibilityLabel("Commentary listening")
                 }
                 Picker("View", selection: $showTower) {
                     Image(systemName: "map").accessibilityLabel("Track map").tag(false)
@@ -151,9 +159,9 @@ struct BroadcastMap: View {
                 TimingTowerView(state: state, selected: $selected, wide: false, favoriteCode: settings.favoriteDriverCode)
             } else {
                 TrackMapView(state: state, selected: $selected, favoriteCode: settings.favoriteDriverCode,
-                             broadcastDriver: captionDriver ?? ear.driver).clipped()
+                             broadcastDrivers: Set(selected == nil ? activeDrivers : [])).clipped()
             }
-            if let number = activeDriver {
+            ForEach(activeDrivers, id: \.self) { number in
                 DriverReadout(state: state, number: number, source: selected != nil ? "PINNED" : captionDriver != nil ? "ON TV" : "MENTIONED") {
                     selected = nil
                     captionDriver = nil
@@ -178,7 +186,7 @@ struct BroadcastMap: View {
             let replay = ReplayEngine(session: match)
             engine = replay
             await replay.load()
-            replay.selectedDriver = activeDriver
+            replay.selectedDrivers = activeDrivers
             guard !Task.isCancelled else { replay.pause(); return }
             if replay.state.errorText != nil || replay.state.circuit == nil {
                 problem = "Couldn’t load the track map. Video is still available."
@@ -234,7 +242,11 @@ struct SessionVideoButton: View {
 
 extension BroadcastMap {
     private var timing: SessionState? { row.isLive ? live.state : engine?.state }
-    private var activeDriver: String? { selected ?? captionDriver ?? ear.driver }
+    /// A pinned driver, then an on-screen caption, then whoever the commentators named (two for a team).
+    private var activeDrivers: [String] {
+        if let one = selected ?? captionDriver { return [one] }
+        return ear.drivers
+    }
     private var autoLabel: String {
         guard autoRead else { return "Auto" }
         if cooling { return "Cooling" }
@@ -244,10 +256,11 @@ extension BroadcastMap {
     }
     private var earNote: String? {
         switch ear.status {
-        case .headphones: "Can’t hear commentary through headphones"
-        case .denied: "Tap the ear to allow microphone and speech access"
+        case .headphones: "The microphone can’t hear headphones"
+        case .denied: "Tap the ear to allow access in Settings"
+        case .blocked: "This player won’t share its sound"
         case .unavailable: "Commentary listening isn’t available right now"
-        case .off, .listening: nil
+        case .off, .connecting, .listening: nil
         }
     }
 
@@ -304,7 +317,7 @@ extension BroadcastMap {
                     follow(force: true)
                 }
             } else { empty += 1 }
-            if Date().timeIntervalSince(lastMatch) > 4 { captionDriver = nil }
+            if Date().timeIntervalSince(lastMatch) > 8 { captionDriver = nil }
             if empty >= 8 {
                 noCaptions = true
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }

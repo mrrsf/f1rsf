@@ -27,6 +27,7 @@ struct RacingLapPlayer: View {
     @State private var resumeTime = 0.0
     @State private var nativeRetried = false
     @State private var showSafari = false
+    @State private var restoreAt = 0.0
     @Environment(\.openURL) private var openURL
 
     private var directReplay: URL? {
@@ -217,6 +218,18 @@ struct RacingLapPlayer: View {
         .onDisappear { if clock.native != nil { clock.reset() } }
         .onAppear { if forceMap { showMap = true } }
         .onChange(of: immersive) { _, hidden in clock.mapHidden = hidden }
+        .onChange(of: clock.audioLost) { _, lost in
+            guard lost, clock.native == nil else { return }
+            let position = row.isLive ? 0 : clock.tick.time
+            reset()
+            restoreAt = position
+        }
+        .onChange(of: clock.tick) { _, tick in
+            guard restoreAt > 0, clock.native == nil, tick.running, tick.duration > restoreAt else { return }
+            let target = restoreAt
+            restoreAt = 0
+            if abs(tick.time - target) > 3 { clock.send("seek", target) }
+        }
         .task { await PowerLog.shared.watch(row.weekend + " · " + row.session, clock: clock) }
     }
 
@@ -386,6 +399,7 @@ struct RacingLapPlayer: View {
         reset()
     }
     private func reset() {
+        restoreAt = 0
         failureTitle = nil
         browserRequired = false
         clock.reset()
@@ -468,6 +482,8 @@ private struct LapFrame: UIViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addUserScript(WKUserScript(source: VideoClock.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         config.userContentController.add(context.coordinator, name: "pitClock")
+        config.userContentController.addUserScript(WKUserScript(source: PlayerAudio.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        config.userContentController.add(context.coordinator, name: "pitAudio")
         let web = WKWebView(frame: .zero, configuration: config)
         // The content-mode preference alone may retain the mobile identity on compact screens.
         // Use a consistent desktop WebKit profile only for the isolated Suzuka embed.
@@ -640,6 +656,7 @@ private struct LapFrame: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) {}
     static func dismantleUIView(_ web: WKWebView, coordinator: Delegate) {
         web.configuration.userContentController.removeScriptMessageHandler(forName: "pitClock")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "pitAudio")
         web.navigationDelegate = nil
         web.stopLoading()
         web.pauseAllMediaPlayback()
@@ -661,6 +678,12 @@ private struct LapFrame: UIViewRepresentable {
             guard message.frameInfo.securityOrigin.host == host,
                   let web = message.webView, web.navigationDelegate === self else { return }
             guard clock.native == nil else { return }
+            if message.name == "pitAudio" {
+                guard clock.web === web, let body = message.body as? [String: Any] else { return }
+                if let pcm = body["pcm"] as? String { clock.onAudio?(pcm) }
+                else if body["silent"] != nil { clock.audioWentSilent() }
+                return
+            }
             if host == "vidsonic.net", let payload = message.body as? [String: String],
                let value = payload["playlist"], let candidate = RacingLap.suzukaPlaylist(value) {
                 onPlaylist(candidate)

@@ -6,7 +6,7 @@ struct TrackMapView: View {
     @Binding var selected: String?
     var favoriteCode: String?
     var showLabels = true
-    var broadcastDriver: String? = nil
+    var broadcastDrivers: Set<String> = []
 
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -132,7 +132,7 @@ struct TrackMapView: View {
             let driver = state.drivers[num]
             let color = driver?.color ?? .gray
             let isSel = selected == num
-            let onAir = selected == nil && broadcastDriver == num
+            let onAir = selected == nil && broadcastDrivers.contains(num)
             let isFav = favoriteCode != nil && driver?.tla == favoriteCode
             let dim = selected != nil && !isSel
             let rr = isSel || onAir ? r * 1.35 : r

@@ -70,12 +70,14 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 
 ### Commentary listening (22 Dec 2026)
 
-Raphael reported Auto showing "No text" and drivers named by commentators not being highlighted: Auto only read captions.
-- `CommentaryEar.swift`: with Auto on, the microphone feeds on-device `SFSpeechRecognizer` (never Apple's servers; no fallback). The ear button turns it off. Paused when a driver is pinned, the video is paused or muted, the map is hidden, or headphones are in (nothing to hear). Request renewed every 50 s.
-- `CommentaryCue` (in `BroadcastCue.swift`, tested): latest driver named, tolerant of split or misheard names. Highlight lasts 7 s; captions win over speech; the readout says ON TV, MENTIONED or PINNED.
-- `CaptionReader` now detects an all-black picture (label "No picture", logged as `[captions]`). Suspected cause of "No text" on web players, NOT confirmed. Native video is read at 1280 px, not 640.
-- Unverified on a phone: microphone alongside WKWebView video, volume, recognition in crowd noise, battery. Check `[commentary]` and `[captions]` in the diagnostics log.
-- The "Watch navigation on iPhone" workflow has failed on all its recent runs (no tab bar found); it is not caused by this change.
+1.0.28 used the microphone; Raphael said it worked about 75% of the time. He doesn't want the microphone, so later builds take the player's own sound.
+- `PlayerAudio.swift`: web players go through Web Audio inside the video's frame (16 kHz mono to the app); native MP4 uses an audio tap. Native HLS can't be tapped. NOT confirmed on a phone: iOS may return silence for streamed web video. If 8 s are silent, the video reloads at the same place and that host is remembered as blocked for this iOS version ("Try direct audio again" in the ear menu clears it).
+- The microphone is off by default and only used if turned on in the ear menu. Screen recording (ReplayKit) was offered as a fallback; he chose direct audio.
+- `CommentaryEar.swift`: on-device `SFSpeechRecognizer` only. Highlight lasts 15 s or until someone else is named. The log shows each match and the words heard, for example `Lando NORRIS (heard "nor is")`; use it to add mishearings.
+- `CommentaryCue.swift` (tested in `Tests/BroadcastCue`): nicknames and mishearings for all drivers since 2021, but only those in the current session can match. A team name highlights both cars, unless one of its drivers was named just before ("Leclerc in the Ferrari").
+- `ReplayEngine.selectedDrivers` loads car data for up to two drivers.
+- CONFIRMED on his phone: weellz.live returns an all-black picture, so captions can't be read there.
+- The "Watch navigation on iPhone" workflow has failed on every run so far (no tab bar found).
 
 ## Battery and heat (22 Dec 2026)
 

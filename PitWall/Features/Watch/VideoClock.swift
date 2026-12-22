@@ -53,7 +53,42 @@ import AVKit
     weak var web: WKWebView?
     var frame: WKFrameInfo?
 
+    /// Sound shared by the web player, as base64 samples.
+    var onAudio: ((String) -> Void)?
+    /// This player refuses to share its sound.
+    var audioBlocked = false
+    /// Set when sharing silenced the video, so the player reloads it.
+    @Published var audioLost = false
+
+    private var audioKey: String? {
+        guard let host = frame?.securityOrigin.host else { return nil }
+        return "pitwall.audio.blocked.\(UIDevice.current.systemVersion).\(host)"
+    }
+    func rememberAudioBlocked() {
+        audioBlocked = true
+        if let audioKey { UserDefaults.standard.set(true, forKey: audioKey) }
+    }
+    func forgetAudioBlocked() {
+        audioBlocked = false
+        if let audioKey { UserDefaults.standard.removeObject(forKey: audioKey) }
+    }
+    func shareAudio(_ on: Bool) async -> String {
+        guard native == nil, let web, let frame else { return "waiting" }
+        if on, let audioKey, UserDefaults.standard.bool(forKey: audioKey) { return "blocked:remembered" }
+        let answer = try? await web.callAsyncJavaScript("return window.__pitAudio ? await window.__pitAudio(want) : 'blocked:page'",
+                                                        arguments: ["want": on], in: frame, contentWorld: .page)
+        return answer as? String ?? "waiting"
+    }
+    func audioWentSilent() {
+        guard !audioBlocked else { return }
+        AppLog.add("commentary", "Direct audio came back silent, reloading the video without it")
+        rememberAudioBlocked()
+        audioLost = true
+    }
+
     func reset() {
+        audioBlocked = false
+        audioLost = false
         replayBuffer?.stop()
         replayBuffer = nil
         replaySource = nil
