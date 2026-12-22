@@ -73,7 +73,7 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 1.0.28 used the microphone; Raphael said it worked about 75% of the time. He doesn't want the microphone, so later builds take the player's own sound.
 - `PlayerAudio.swift`: native MP4 uses an audio tap; native HLS can't be tapped. For web players (weellz.live, hakunamatata5.org) `engineScript` makes the page use its bundled hls.js instead of Apple's player, copies the AAC segments as they're appended, and `script` decodes them around the playback position and sends 16 kHz mono to the app. Only when Auto is listening, because that engine loses AirPlay video. WebRTC is removed so nothing is shared peer to peer.
 - CONFIRMED on his phone (1.0.30): Web Audio (`createMediaElementSource`) connects but gets silence while the race is audible. Don't go back to it.
-- `Tests/PlayerAudio` + workflow "Player audio on iPhone": runs those scripts in WebKit on an iPhone simulator with a generated clip and checks the captured sound against the original. Chromium on the Pi is not proof.
+- `Tests/PlayerAudio` + workflow "Player audio on iPhone": runs those scripts in WebKit on an iPhone simulator with a generated clip and checks the captured sound against the original. Passed 22 Dec 2026 (managed media source, tones in order). Chromium on the Pi is not proof.
 - Recordings can start with minutes of real silence (Qatar: 5+), so silence never means blocked.
 - With that engine, `VideoClock.still()` gives `CaptionReader` a real picture.
 - The microphone is off by default and only used if turned on in the ear menu. Screen recording (ReplayKit) was offered as a fallback; he chose direct audio.
