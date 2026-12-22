@@ -37,6 +37,8 @@ struct BroadcastMap: View {
     @State private var cooling = false
     @State private var automaticOffset: Double?
     @State private var liningUp = false
+    @State private var lineUpFailed = false
+    @State private var searchWithVideo = false
     @AppStorage("pitwall.map.scale") private var mapScale = 0.29
     @State private var resync = 0
 
@@ -77,7 +79,7 @@ struct BroadcastMap: View {
         .onChange(of: activeDrivers) { _, drivers in engine?.selectedDrivers = drivers }
         .onChange(of: selected) { _, driver in if driver != nil { captionDrivers = [] } }
         .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
-        .task(id: "\(feed)-\(shown != nil)-\(clock.ready)-\(resync)") { await lineUp() }
+        .task(id: "\(feed)-\(shown != nil)-\(clock.ready)-\(autoRead)-\(resync)") { await lineUp() }
         .task(id: "\(autoRead)-\(listen)-\(microphone)-\(earRetry)") {
             guard autoRead, listen else { return }
             await ear.run(clock: clock,
@@ -187,7 +189,37 @@ struct BroadcastMap: View {
         }.padding(8).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder private func chart(_ state: SessionState, floating: Bool = false) -> some View {
+    /// The map would be a guess: a race recording that hasn't been matched to the timing yet.
+    private var unsynced: Bool {
+        !row.isLive && ["race", "sprint"].contains(row.type ?? "") && adjustment == 0 && automaticOffset == nil && baseOffset == 0
+    }
+
+    private func chart(_ state: SessionState, floating: Bool = false) -> some View {
+        timingView(state, floating: floating)
+            .opacity(unsynced ? 0.18 : 1).allowsHitTesting(!unsynced)
+            .overlay { if unsynced { searchNote } }
+    }
+
+    private var searchNote: some View {
+        VStack(spacing: 8) {
+            if liningUp {
+                ProgressView()
+                Text("Finding the race start…").font(.caption.bold())
+                Text(searchWithVideo ? "The video will jump around, then come back" : "Keep watching, the map will catch up").font(.caption2)
+            } else if !autoRead {
+                Text("Turn on Auto to line up the map").font(.caption.bold())
+            } else if lineUpFailed {
+                Text("Couldn’t find the race start").font(.caption.bold())
+                Button("Search with the video") { searchWithVideo = true; resync += 1 }.font(.caption.bold()).buttonStyle(.bordered)
+                Text("Or skip to any racing lap").font(.caption2)
+            } else {
+                ProgressView()
+                Text("Getting ready to find the race start…").font(.caption.bold())
+            }
+        }.multilineTextAlignment(.center).padding(10)
+    }
+
+    @ViewBuilder private func timingView(_ state: SessionState, floating: Bool) -> some View {
         if showTower {
             TimingTowerView(state: state, selected: $selected, wide: false, favoriteCode: settings.favoriteDriverCode)
                 .padding(.top, floating ? 18 : 0)
@@ -229,7 +261,8 @@ struct BroadcastMap: View {
     private func lapLabel(_ state: SessionState) -> some View {
         HStack(spacing: 8) {
             if !state.positionsAreExact { Text("Estimated").font(.caption2.bold()) }
-            if let engine, !row.isLive, let first = engine.lapStart(1), engine.currentTime < first {
+            if unsynced { Text(liningUp ? "Finding start…" : "Not synced").font(.caption.bold()) }
+            else if let engine, !row.isLive, let first = engine.lapStart(1), engine.currentTime < first {
                 if lapVideoTime(1) != nil {
                     Button { jump(to: 1) } label: { Label("Skip to start", systemImage: "forward.end.fill").font(.caption.bold()) }
                 } else { Text("Pre-race").font(.caption.bold()) }
@@ -282,7 +315,7 @@ struct BroadcastMap: View {
                     }
                 }
             }
-            Button("Line up again") { change(0); resync += 1 }
+            Button("Find race start again") { change(0); lineUpFailed = false; resync += 1 }
         } label: {
             Label(liningUp ? "Lining up…" : adjustment != 0 ? "Synced by you" : automaticOffset != nil ? "Auto sync" : "Sync map",
                   systemImage: automaticOffset != nil && adjustment == 0 ? "checkmark.circle" : "slider.horizontal.3").font(.caption.bold())
@@ -339,22 +372,32 @@ struct BroadcastMap: View {
 
     /// Once per recording: peek ahead at the lap counter so the map is right from the grid onwards.
     @MainActor private func lineUp() async {
-        guard !row.isLive, ["race", "sprint"].contains(row.type ?? ""), adjustment == 0, savedOffset == nil,
-              clock.ready, clock.webEngine, let engine, shown != nil, let origin = row.timestamp else { return }
+        guard !row.isLive, ["race", "sprint"].contains(row.type ?? ""), adjustment == 0, savedOffset == nil, autoRead,
+              clock.ready, let engine, shown != nil, let origin = row.timestamp else { return }
+        // The other players can't peek, so offer to search with the video itself.
+        guard clock.webEngine || searchWithVideo else { lineUpFailed = true; return }
+        lineUpFailed = false
         // Let the viewer's own video get going first.
         for _ in 0..<30 where !(clock.tick.running && clock.tick.duration > 0) {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
         }
-        do { try await Task.sleep(for: .seconds(3)) } catch { return }
-        guard clock.tick.duration > 0 else { return }
+        do { try await Task.sleep(for: .seconds(searchWithVideo ? 0.2 : 3)) } catch { return }
+        guard clock.tick.duration > 0 else { lineUpFailed = true; return }
+        let useVideo = searchWithVideo, home = clock.tick.time
         liningUp = true
-        defer { liningUp = false; clock.endPeek() }
+        defer {
+            liningUp = false
+            searchWithVideo = false
+            if useVideo { clock.send("seek", home) } else { clock.endPeek() }
+        }
+        AppLog.add("sync", useVideo ? "Searching with the video" : "Peeking ahead for a lap change")
         let began = Date()
         var looks = 0, supported = true
         let found = await LapFinder.offset(duration: clock.tick.duration,
                                            lapTime: { engine.lapStart($0)?.timeIntervalSince(origin) }) { time in
             guard supported, looks < 40 else { return nil }
             looks += 1
+            if useVideo { return await lapInVideo(at: time) }
             let answer = await clock.peek(at: time)
             supported = answer.supported
             guard let image = answer.image else { return nil }
@@ -363,13 +406,27 @@ struct BroadcastMap: View {
         guard !Task.isCancelled else { return }
         let detail = "\(looks) looks, \(Int(Date().timeIntervalSince(began)))s"
         guard let found, abs(found) < 7200, adjustment == 0 else {
-            AppLog.add("sync", supported ? "Couldn't line up by peeking ahead (\(detail))" : "This player can't peek ahead")
+            AppLog.add("sync", supported ? "Couldn't find a lap change (\(detail))" : "This player can't peek ahead")
+            lineUpFailed = true
             return
         }
         AppLog.add("sync", "Lined up: offset \(String(format: "%.1f", found))s (\(detail))")
         UserDefaults.standard.set(found, forKey: savedKey)
         automaticOffset = found
         follow(force: true)
+    }
+
+    /// Jump the viewer's own video and read the lap there.
+    @MainActor private func lapInVideo(at time: Double) async -> Int? {
+        clock.send("seek", time)
+        for _ in 0..<32 {
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return nil }
+            if abs(clock.tick.time - time) < 4, !clock.tick.buffering, clock.tick.running {
+                guard let lap = await CaptionReader.read(clock)?.lap else { return nil }
+                return lap
+            }
+        }
+        return nil
     }
 
     @MainActor private func load() async {
@@ -483,7 +540,7 @@ extension BroadcastMap {
             if cooling != (wait == nil) { cooling = wait == nil }
             if wait == nil { captionDrivers = [] }
             do { try await Task.sleep(for: .seconds(wait ?? 20)) } catch { return }
-            guard wait != nil, phase == .active, clock.tick.running, !clock.mapHidden, let state = timing else { continue }
+            guard wait != nil, phase == .active, clock.tick.running, !clock.mapHidden, !(liningUp && searchWithVideo), let state = timing else { continue }
             // A pinned driver ignores captions, and a live or hand-adjusted map ignores the lap clock.
             if selected != nil && (row.isLive || adjustment != 0) { continue }
             let video = clock.tick.time

@@ -95,6 +95,7 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - `LapFinder` + `__pitPeek`: a 2 px muted second hls.js player at the lowest quality reads the lap counter mid-race, bisects to the second it changes, checks a distant lap, then is destroyed. Once per recording, saved in `pitwall.autosync.*`. Needs the page engine (Auto on) and JW Player's playlist, so weellz.live only; others fall back to `CueAlignment`.
 - Checked on the Pi with Qatar 2026: lap 11 appears at 2163 s and lap 41 at 4853.5 s, giving offsets of -1066.8 and -1067.5 s. No drift. A second player in iOS WebKit is not yet confirmed on his phone; look for `[sync]` in the log.
 - Race replays now start 300 s before lap 1 so the formation lap shows.
+- Until a race recording is matched the map is dimmed with "Finding the race start…" instead of showing a wrong lap. If peeking fails or the player can't, "Search with the video" jumps his own video to find a lap change and returns to where he was.
 - `Focus.merge`: on-screen and spoken drivers show together, a spoken team wins, two at most.
 
 ### Floating map and extras (23 Dec 2026)
