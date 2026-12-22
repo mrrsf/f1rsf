@@ -82,9 +82,11 @@ struct CueAlignment {
 /// Heat follows ProcessInfo.ThermalState: 0 normal, 1 fair, 2 serious, 3 critical.
 /// Waits stay under 6 seconds because CueAlignment needs two nearby readings.
 enum ScanPace {
-    static func seconds(quiet: Bool, lowPower: Bool, heat: Int) -> Double? {
+    /// Once the map is lined up, the picture is only needed for names, so quiet spells can be checked less.
+    static func seconds(quiet: Bool, lowPower: Bool, heat: Int, synced: Bool = false) -> Double? {
         if heat >= 3 { return nil }
         if heat == 2 || lowPower { return 4.5 }
+        if synced && quiet { return 4 }
         return quiet || heat == 1 ? 3 : 1.8
     }
 }

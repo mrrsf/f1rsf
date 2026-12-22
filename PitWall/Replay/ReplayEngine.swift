@@ -150,7 +150,7 @@ final class ReplayEngine {
 
             // Start a little before the lights for races, or at the start for other sessions.
             if session.isRace, let firstLap = laps.filter({ $0.lap_number == 1 }).compactMap({ OpenF1.date($0.date_start) }).min() {
-                startTime = firstLap.addingTimeInterval(-120)
+                startTime = firstLap.addingTimeInterval(-300) // includes the grid and formation lap
                 currentTime = firstLap.addingTimeInterval(-20)
             }
             if let last = laps.compactMap({ l -> Date? in

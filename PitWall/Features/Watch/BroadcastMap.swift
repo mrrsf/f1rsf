@@ -35,6 +35,8 @@ struct BroadcastMap: View {
     @State private var noCaptions = false
     @State private var cooling = false
     @State private var automaticOffset: Double?
+    @State private var liningUp = false
+    @State private var resync = 0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -74,6 +76,7 @@ struct BroadcastMap: View {
         .onChange(of: activeDrivers) { _, drivers in engine?.selectedDrivers = drivers }
         .onChange(of: selected) { _, driver in if driver != nil { captionDrivers = [] } }
         .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
+        .task(id: "\(feed)-\(shown != nil)-\(clock.ready)-\(resync)") { await lineUp() }
         .task(id: "\(autoRead)-\(listen)-\(microphone)-\(earRetry)") {
             guard autoRead, listen else { return }
             await ear.run(clock: clock,
@@ -200,7 +203,7 @@ struct BroadcastMap: View {
     }
 
     private func readout(_ state: SessionState, _ number: String) -> some View {
-        DriverReadout(state: state, number: number, source: selected != nil ? "PINNED" : !captionDrivers.isEmpty ? "ON TV" : "MENTIONED") {
+        DriverReadout(state: state, number: number, source: selected != nil ? "PINNED" : captionDrivers.contains(number) ? "ON TV" : "MENTIONED") {
             selected = nil
             captionDrivers = []
             ear.clear()
@@ -230,7 +233,9 @@ struct BroadcastMap: View {
     private func lapLabel(_ state: SessionState) -> some View {
         HStack(spacing: 8) {
             if !state.positionsAreExact { Text("Estimated").font(.caption2.bold()) }
-            if let lap = state.currentLap { Text("Lap \(lap)").font(.caption.bold().monospacedDigit()) }
+            if let engine, !row.isLive, let first = engine.lapStart(1), engine.currentTime < first {
+                Text("Pre-race").font(.caption.bold())
+            } else if let lap = state.currentLap { Text("Lap \(lap)").font(.caption.bold().monospacedDigit()) }
         }
     }
 
@@ -254,9 +259,9 @@ struct BroadcastMap: View {
                     }
                 }
             }
-            Button("Reset sync") { change(0) }
+            Button("Line up again") { change(0); resync += 1 }
         } label: {
-            Label(adjustment != 0 ? "Synced by you" : automaticOffset != nil ? "Auto sync" : "Sync map",
+            Label(liningUp ? "Lining up…" : adjustment != 0 ? "Synced by you" : automaticOffset != nil ? "Auto sync" : "Sync map",
                   systemImage: automaticOffset != nil && adjustment == 0 ? "checkmark.circle" : "slider.horizontal.3").font(.caption.bold())
         }
     }
@@ -307,6 +312,41 @@ struct BroadcastMap: View {
                     Image(systemName: "list.number").accessibilityLabel("Timing tower").tag(true)
                 }.pickerStyle(.segmented).frame(width: 90)
         }
+    }
+
+    /// Once per recording: peek ahead at the lap counter so the map is right from the grid onwards.
+    @MainActor private func lineUp() async {
+        guard !row.isLive, ["race", "sprint"].contains(row.type ?? ""), adjustment == 0, savedOffset == nil,
+              clock.ready, clock.webEngine, let engine, shown != nil, let origin = row.timestamp else { return }
+        // Let the viewer's own video get going first.
+        for _ in 0..<30 where !(clock.tick.running && clock.tick.duration > 0) {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        }
+        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+        guard clock.tick.duration > 0 else { return }
+        liningUp = true
+        defer { liningUp = false; clock.endPeek() }
+        let began = Date()
+        var looks = 0, supported = true
+        let found = await LapFinder.offset(duration: clock.tick.duration,
+                                           lapTime: { engine.lapStart($0)?.timeIntervalSince(origin) }) { time in
+            guard supported, looks < 40 else { return nil }
+            looks += 1
+            let answer = await clock.peek(at: time)
+            supported = answer.supported
+            guard let image = answer.image else { return nil }
+            return await CaptionReader.lap(in: image)
+        }
+        guard !Task.isCancelled else { return }
+        let detail = "\(looks) looks, \(Int(Date().timeIntervalSince(began)))s"
+        guard let found, abs(found) < 7200, adjustment == 0 else {
+            AppLog.add("sync", supported ? "Couldn't line up by peeking ahead (\(detail))" : "This player can't peek ahead")
+            return
+        }
+        AppLog.add("sync", "Lined up: offset \(String(format: "%.1f", found))s (\(detail))")
+        UserDefaults.standard.set(found, forKey: savedKey)
+        automaticOffset = found
+        follow(force: true)
     }
 
     @MainActor private func load() async {
@@ -380,10 +420,10 @@ struct SessionVideoButton: View {
 
 extension BroadcastMap {
     private var timing: SessionState? { row.isLive ? live.state : engine?.state }
-    /// A pinned driver, then an on-screen caption (two in a battle), then whoever the commentators named (two for a team).
+    /// A pinned driver, or else who's on screen and who the commentators named. Two at most.
     private var activeDrivers: [String] {
         if let selected { return [selected] }
-        return captionDrivers.isEmpty ? ear.drivers : captionDrivers
+        return Focus.merge(onScreen: captionDrivers, heard: ear.drivers)
     }
     private var autoLabel: String {
         guard autoRead else { return "Auto" }
@@ -415,7 +455,8 @@ extension BroadcastMap {
         cooling = false
         while !Task.isCancelled {
             let power = ProcessInfo.processInfo
-            let wait = ScanPace.seconds(quiet: quiet, lowPower: power.isLowPowerModeEnabled, heat: power.thermalState.rawValue)
+            let wait = ScanPace.seconds(quiet: quiet, lowPower: power.isLowPowerModeEnabled, heat: power.thermalState.rawValue,
+                                         synced: row.isLive || savedOffset != nil)
             if cooling != (wait == nil) { cooling = wait == nil }
             if wait == nil { captionDrivers = [] }
             do { try await Task.sleep(for: .seconds(wait ?? 20)) } catch { return }

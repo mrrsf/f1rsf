@@ -53,6 +53,15 @@ enum CaptionReader {
         }
     }
 
+    /// The lap in an enlarged picture of the timing tower's corner.
+    static func lap(in corner: CGImage) async -> Int? {
+        await Task.detached(priority: .utility) {
+            let found = text(in: CGRect(x: 0, y: 0, width: 1, height: 1), of: corner) ?? []
+            let lines = found.sorted { abs($0.box.midY - $1.box.midY) > 0.04 ? $0.box.midY > $1.box.midY : $0.box.minX < $1.box.minX }
+            return BroadcastCue(lower: "", upper: lines.map(\.text).joined(separator: " ")).lap
+        }.value
+    }
+
     private static func recognize(_ image: CGImage) async -> BroadcastCue? {
         return await Task.detached(priority: .utility) {
             // Read only the caption strip and the lap/clock corner. Areas are fractions with a bottom-left origin.

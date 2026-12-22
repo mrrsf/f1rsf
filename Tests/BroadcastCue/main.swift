@@ -74,3 +74,26 @@ precondition(sync.jump(ten, video: 2088, offset: 0, lapTime: laps) == 1055 - 208
 precondition(sync.jump(ten, video: 2090, offset: 1055 - 2088, lapTime: laps) == nil)
 precondition(sync.jump(BroadcastCue(lower: "", upper: "LAP 16 / 57"), video: 2092, offset: 1055 - 2088, lapTime: laps) == nil)
 print("Battle caption and lap jump tests passed")
+
+// Qatar 2026: real lap starts, and a recording whose clock starts 1067 s earlier.
+let starts: (Int) -> Double? = { (1...57).contains($0) ? 213.5 + Double($0 - 1) * 88.4 + Double(($0 * 7) % 5) : nil }
+func shows(_ video: Double, cut: Double = 0, blind: (Double) -> Bool = { _ in false }) -> Int? {
+    let t = video - 1067 + (video > 4000 ? cut : 0)
+    guard !blind(video), let first = starts(1), t >= first else { return nil }
+    return (1...57).last { starts($0)! <= t }
+}
+var looks = 0
+let clean = await LapFinder.offset(duration: 7799, lapTime: starts) { looks += 1; return shows($0) }
+precondition(abs(clean! + 1067) <= 0.6 && looks <= 14, "\(clean!) \(looks)")
+let patchy = await LapFinder.offset(duration: 7799, lapTime: starts) { t in shows(t, blind: { Int($0) % 11 == 0 }) }
+precondition(patchy == nil || abs(patchy! + 1067) <= 1.5)
+let edited = await LapFinder.offset(duration: 7799, lapTime: starts) { shows($0, cut: 300) }
+precondition(edited == nil || abs(edited! + 1067) <= 0.6 || abs(edited! + 767) <= 0.6)
+let nothing = await LapFinder.offset(duration: 7799, lapTime: starts) { _ in nil }
+precondition(nothing == nil)
+precondition(Focus.merge(onScreen: ["1"], heard: ["12"]) == ["1", "12"])
+precondition(Focus.merge(onScreen: ["1"], heard: ["16", "44"]) == ["16", "44"])
+precondition(Focus.merge(onScreen: ["63", "12"], heard: ["1"]) == ["63", "12"])
+precondition(Focus.merge(onScreen: ["1"], heard: ["1"]) == ["1"] && Focus.merge(onScreen: [], heard: ["1"]) == ["1"])
+precondition(ScanPace.seconds(quiet: true, lowPower: false, heat: 0, synced: true) == 4)
+print("Lap finder (\(looks) looks) and focus tests passed")

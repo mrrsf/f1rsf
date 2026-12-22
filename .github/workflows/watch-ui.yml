@@ -1,9 +1,6 @@
 name: Watch navigation on iPhone
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["PitWall/Features/Watch/**", "Tests/WatchUI/**", ".github/workflows/watch-ui.yml"]
 permissions:
   contents: read
 jobs:

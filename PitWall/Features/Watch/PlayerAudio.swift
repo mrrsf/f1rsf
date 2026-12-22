@@ -161,7 +161,7 @@ enum PlayerAudio {
       const add=proto.addSourceBuffer;
       proto.addSourceBuffer=function(type){
         const buffer=add.call(this,type);
-        try { if(/mp4a|^audio/i.test(type)) watch(buffer); } catch(e) { store.error=String(e).slice(0,80); }
+        try { if(/mp4a|^audio/i.test(type) && !window.__pitProbing) watch(buffer); } catch(e) { store.error=String(e).slice(0,80); }
         return buffer;
       };
       window.__pitEngine=true;
@@ -253,6 +253,36 @@ enum PlayerAudio {
         if(!on){ on=true; cursor=null; heard=false; quiet=0; told=false; }
         return 'on:'+s.chunks.length+' chunks';
       };
+      // A tiny muted second copy at the lowest quality, used only to read the lap counter elsewhere in the race.
+      let peek=null, peeker=null;
+      const until=async(test,ms)=>{ for(let i=0;i<ms/50 && !test();i++) await new Promise(r=>setTimeout(r,50)); return test(); };
+      window.__pitPeek = async t => {
+        if(!peek){
+          let url; try { url=window.jwplayer().getPlaylistItem().file; } catch {}
+          if(!url || !window.Hls) return 'none';
+          peek=document.createElement('video');
+          peek.muted=true; peek.playsInline=true; peek.disableRemotePlayback=true;
+          peek.style.cssText='position:fixed;left:0;bottom:0;width:2px;height:2px;pointer-events:none';
+          document.body.appendChild(peek);
+          peeker=new window.Hls({maxBufferLength:2,maxMaxBufferLength:4,backBufferLength:0,startPosition:t,enableWorker:false,startLevel:0,autoLevelCapping:0});
+          window.__pitProbing=true;
+          const done=()=>{ window.__pitProbing=false; };
+          peeker.on(window.Hls.Events.BUFFER_CREATED,done); setTimeout(done,8000);
+          peeker.on(window.Hls.Events.MANIFEST_PARSED,()=>{
+            let low=0; peeker.levels.forEach((l,i)=>{ if((l.height||9999)<(peeker.levels[low].height||9999)) low=i; });
+            peeker.autoLevelCapping=low; peeker.currentLevel=low;
+          });
+          peeker.loadSource(url); peeker.attachMedia(peek);
+          if(!(await until(()=>peek.readyState>=1,12000))) return 'none';
+        }
+        const v=peek;
+        v.currentTime=t;
+        await new Promise(r=>setTimeout(r,60));
+        if(!(await until(()=>!v.seeking && v.readyState>=2,9000))) return '';
+        const c=document.createElement('canvas'); c.width=900; c.height=450;
+        try { c.getContext('2d').drawImage(v,0,0,v.videoWidth*0.3,v.videoHeight*0.267,0,0,900,450); return c.toDataURL('image/jpeg',0.85).split(',')[1]||''; } catch { return ''; }
+      };
+      window.__pitPeekEnd = () => { try { peeker&&peeker.destroy(); } catch {} if(peek) peek.remove(); peek=null; peeker=null; window.__pitProbing=false; };
       // A still for reading captions. Only the page's own engine allows it.
       window.__pitFrame = () => {
         const v=video();

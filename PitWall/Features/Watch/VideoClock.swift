@@ -97,6 +97,19 @@ import AVKit
         guard let text = answer as? String, text.count < 4_000_000, let data = Data(base64Encoded: text) else { return nil }
         return UIImage(data: data)?.cgImage
     }
+    /// The top-left corner of the picture at another moment, without moving the viewer's video.
+    func peek(at time: Double) async -> (image: CGImage?, supported: Bool) {
+        guard webEngine, native == nil, let web, let frame else { return (nil, false) }
+        let answer = try? await web.callAsyncJavaScript("return window.__pitPeek ? await window.__pitPeek(t) : 'none'",
+                                                        arguments: ["t": time], in: frame, contentWorld: .page)
+        guard let text = answer as? String, text != "none" else { return (nil, false) }
+        guard text.count < 2_000_000, let data = Data(base64Encoded: text) else { return (nil, true) }
+        return (UIImage(data: data)?.cgImage, true)
+    }
+    func endPeek() {
+        guard let web, let frame else { return }
+        web.callAsyncJavaScript("if(window.__pitPeekEnd) window.__pitPeekEnd()", arguments: [:], in: frame, in: .page) { _ in }
+    }
     func reloadWithEngine() {
         guard !wantsWebEngine else { return }
         AppLog.add("commentary", "Reloading the video with the page's own engine to reach its sound")

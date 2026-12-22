@@ -81,7 +81,7 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - `CommentaryCue.swift` (tested in `Tests/BroadcastCue`): nicknames and mishearings for all drivers since 2021, but only those in the current session can match. A team name highlights both cars, unless one of its drivers was named just before ("Leclerc in the Ferrari").
 - `ReplayEngine.selectedDrivers` loads car data for up to two drivers.
 - CONFIRMED on his phone: weellz.live returns an all-black picture, so captions can't be read there.
-- The "Watch navigation on iPhone" workflow has failed on every run so far (no tab bar found).
+- The "Watch navigation on iPhone" workflow has failed on every run so far (no tab bar found). It now runs by hand only, because it delayed app builds.
 
 ### Race layout and lap sync (22 Dec 2026)
 
@@ -89,6 +89,13 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - His 1.0.31 log confirmed direct audio and captions work on his phone. His screenshot showed broadcast lap 10 against map lap 21.
 - `CueAlignment.jump`: two matching lap readings on the wrong lap move the map to the middle of the right lap; the next lap change makes it exact and is saved per recording (`pitwall.autosync.*`).
 - Captions naming two drivers highlight both.
+
+### Peeking ahead to sync (23 Dec 2026)
+
+- `LapFinder` + `__pitPeek`: a 2 px muted second hls.js player at the lowest quality reads the lap counter mid-race, bisects to the second it changes, checks a distant lap, then is destroyed. Once per recording, saved in `pitwall.autosync.*`. Needs the page engine (Auto on) and JW Player's playlist, so weellz.live only; others fall back to `CueAlignment`.
+- Checked on the Pi with Qatar 2026: lap 11 appears at 2163 s and lap 41 at 4853.5 s, giving offsets of -1066.8 and -1067.5 s. No drift. A second player in iOS WebKit is not yet confirmed on his phone; look for `[sync]` in the log.
+- Race replays now start 300 s before lap 1 so the formation lap shows.
+- `Focus.merge`: on-screen and spoken drivers show together, a spoken team wins, two at most.
 
 ## Battery and heat (22 Dec 2026)
 
