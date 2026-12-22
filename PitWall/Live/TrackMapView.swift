@@ -7,6 +7,8 @@ struct TrackMapView: View {
     var favoriteCode: String?
     var showLabels = true
     var broadcastDrivers: Set<String> = []
+    /// In a floating window, drags and pinches move the window and a double tap changes its size.
+    var onDoubleTap: (() -> Void)? = nil
 
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -34,7 +36,9 @@ struct TrackMapView: View {
                             drawCars(g, fit: fit, cars: cars, xf: xf)
                         }
                         .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { withAnimation(.snappy) { zoom = zoom > 1.2 ? 1 : 2.5; pan = .zero } }
+                        .onTapGesture(count: 2) {
+                            if let onDoubleTap { onDoubleTap(); return }
+                            withAnimation(.snappy) { zoom = zoom > 1.2 ? 1 : 2.5; pan = .zero } }
                         .onTapGesture { loc in
                             let nearest = cars.min { a, b in
                                 dist(xf.apply(fit.map(a.value)), loc) < dist(xf.apply(fit.map(b.value)), loc)
@@ -55,7 +59,8 @@ struct TrackMapView: View {
                                 DragGesture(minimumDistance: 8)
                                     .updating($drag) { v, st, _ in if zoom > 1 { st = v.translation } }
                                     .onEnded { v in if zoom > 1 { pan.width += v.translation.width; pan.height += v.translation.height } }
-                            )
+                            ),
+                        including: onDoubleTap == nil ? .all : .subviews
                     )
                     if zoom > 1.05 {
                         Button { withAnimation(.snappy) { zoom = 1; pan = .zero } } label: {

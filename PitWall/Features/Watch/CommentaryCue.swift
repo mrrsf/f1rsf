@@ -159,7 +159,7 @@ struct CommentaryCue {
         return near.count == 1 ? near.first?.value : nil
     }
 
-    private static func distance(_ a: String, _ b: String) -> Int {
+    static func distance(_ a: String, _ b: String) -> Int {
         let a = Array(a.utf8), b = Array(b.utf8)
         var row = Array(0...b.count)
         for i in a.indices {

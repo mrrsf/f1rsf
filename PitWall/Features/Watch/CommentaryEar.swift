@@ -284,16 +284,24 @@ final class AudioSink: @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var latest = Date()
+    private var recent: [(at: Date, sound: AVAudioPCMBuffer)] = []
 
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock(); defer { lock.unlock() }
         latest = Date()
+        recent.append((latest, buffer))
+        recent.removeAll { latest.timeIntervalSince($0.at) > 1.5 }
         request?.append(buffer)
     }
     func swap(_ next: SFSpeechAudioBufferRecognitionRequest?) {
         lock.lock(); defer { lock.unlock() }
         request?.endAudio()
         request = next
+        // Give the new request the last moment again, so a name spoken across the change isn't lost.
+        if let next {
+            let format = recent.last?.sound.format
+            for item in recent where item.sound.format == format { next.append(item.sound) }
+        } else { recent = [] }
     }
     func touch() { lock.lock(); latest = Date(); lock.unlock() }
     var silentFor: TimeInterval { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(latest) }

@@ -19,13 +19,28 @@ struct BroadcastCue {
         return matches.count == 1 ? matches.first?.key : nil
     }
 
+    /// Text recognition swaps look-alikes such as SAIN2 and N0RRIS.
+    static func captionWords(_ text: String) -> [String] {
+        let swaps: [Character: Character] = ["0": "O", "1": "I", "2": "Z", "5": "S", "6": "G", "8": "B", "|": "I"]
+        return text.split(whereSeparator: { $0.isWhitespace || "-/•.,→".contains($0) }).flatMap { piece -> [String] in
+            let letters = piece.filter(\.isLetter).count
+            return words(letters >= 3 ? String(piece.map { swaps[$0] ?? $0 }) : String(piece))
+        }
+    }
+
+    /// Longer names can be one letter out, or run into the word beside them.
+    static func resembles(_ word: String, _ surname: String) -> Bool {
+        if surname.count >= 6 && word.count > surname.count && (word.hasPrefix(surname) || word.hasSuffix(surname)) { return true }
+        return surname.count >= 7 && abs(word.count - surname.count) <= 1 && CommentaryCue.distance(word, surname) <= 1
+    }
+
     /// One driver, or two for a head-to-head caption, in reading order. More than two is a list, not a caption.
     func drivers(in names: [String: String]) -> [String] {
-        let words = Self.words(caption)
+        let words = Self.captionWords(caption)
         let found = names.compactMap { number, name -> (Int, String)? in
             let parts = Self.words(name)
             guard let surname = parts.first(where: { CommentaryCue.people[$0] != nil }) ?? parts.last, surname.count >= 3,
-                  let at = words.firstIndex(of: surname) else { return nil }
+                  let at = words.firstIndex(of: surname) ?? words.firstIndex(where: { Self.resembles($0, surname) }) else { return nil }
             return (at, number)
         }.sorted { $0.0 < $1.0 }.map(\.1)
         return found.count <= 2 ? found : []
@@ -82,11 +97,11 @@ struct CueAlignment {
 /// Heat follows ProcessInfo.ThermalState: 0 normal, 1 fair, 2 serious, 3 critical.
 /// Waits stay under 6 seconds because CueAlignment needs two nearby readings.
 enum ScanPace {
-    /// Once the map is lined up, the picture is only needed for names, so quiet spells can be checked less.
+    /// Once the map is lined up, the picture is only needed for names, so each look costs half as much.
     static func seconds(quiet: Bool, lowPower: Bool, heat: Int, synced: Bool = false) -> Double? {
         if heat >= 3 { return nil }
         if heat == 2 || lowPower { return 4.5 }
-        if synced && quiet { return 4 }
+        if synced { return heat == 1 ? 3 : 2.2 }
         return quiet || heat == 1 ? 3 : 1.8
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 struct RacePlacement: Equatable {
     var map: CGRect
     var strip: CGRect?
+    var controls = false
 }
 
 struct BroadcastMap: View {
@@ -36,18 +37,18 @@ struct BroadcastMap: View {
     @State private var cooling = false
     @State private var automaticOffset: Double?
     @State private var liningUp = false
+    @AppStorage("pitwall.map.scale") private var mapScale = 0.29
     @State private var resync = 0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
             if let strip = place.strip {
-                floatingMap
-                    .frame(width: place.map.width, height: place.map.height)
-                    .background(Color.black.opacity(0.5))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .offset(x: place.map.minX, y: place.map.minY)
-                    .animation(.snappy, value: place.map.minY)
+                FloatingPanel(area: place.map, controls: place.controls, dragAnywhere: !showTower) {
+                    if let state = shown { chart(state, floating: true) } else { waiting }
+                } options: {
+                    Button("Beside the video") { withAnimation(.snappy) { floating = false } }
+                }
                 stripContent
                     .frame(width: strip.width, height: strip.height, alignment: .top)
                     .background(Theme.background)
@@ -151,13 +152,6 @@ struct BroadcastMap: View {
         }
     }
 
-    private var floatingMap: some View {
-        ZStack(alignment: .topTrailing) {
-            if let state = shown { chart(state) } else { waiting }
-            layoutButton.background(.black.opacity(0.35), in: Circle()).padding(4)
-        }
-    }
-
     /// Under the full-width video: who's in focus, then the controls.
     private var stripContent: some View {
         VStack(spacing: 0) {
@@ -193,12 +187,14 @@ struct BroadcastMap: View {
         }.padding(8).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder private func chart(_ state: SessionState) -> some View {
+    @ViewBuilder private func chart(_ state: SessionState, floating: Bool = false) -> some View {
         if showTower {
             TimingTowerView(state: state, selected: $selected, wide: false, favoriteCode: settings.favoriteDriverCode)
+                .padding(.top, floating ? 18 : 0)
         } else {
             TrackMapView(state: state, selected: $selected, favoriteCode: settings.favoriteDriverCode,
-                         broadcastDrivers: Set(selected == nil ? activeDrivers : [])).clipped()
+                         broadcastDrivers: Set(selected == nil ? activeDrivers : []),
+                         onDoubleTap: floating ? { withAnimation(.snappy) { mapScale = mapScale < 0.4 ? 0.45 : 0.29 } } : nil).clipped()
         }
     }
 
@@ -234,9 +230,36 @@ struct BroadcastMap: View {
         HStack(spacing: 8) {
             if !state.positionsAreExact { Text("Estimated").font(.caption2.bold()) }
             if let engine, !row.isLive, let first = engine.lapStart(1), engine.currentTime < first {
-                Text("Pre-race").font(.caption.bold())
-            } else if let lap = state.currentLap { Text("Lap \(lap)").font(.caption.bold().monospacedDigit()) }
+                if lapVideoTime(1) != nil {
+                    Button { jump(to: 1) } label: { Label("Skip to start", systemImage: "forward.end.fill").font(.caption.bold()) }
+                } else { Text("Pre-race").font(.caption.bold()) }
+            } else if let lap = state.currentLap {
+                if !row.isLive, let total = state.totalLaps, total > 0, total < 500, lapVideoTime(1) != nil {
+                    Menu {
+                        Button("Race start") { jump(to: 1) }
+                        ForEach(Array(stride(from: 5, through: total, by: 5)), id: \.self) { n in Button("Lap \(n)") { jump(to: n) } }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("Lap \(lap)").monospacedDigit()
+                            Image(systemName: "chevron.down").font(.caption2)
+                        }.font(.caption.bold())
+                    }.accessibilityHint("Jump the video to a lap")
+                } else { Text("Lap \(lap)").font(.caption.bold().monospacedDigit()) }
+            }
         }
+    }
+
+    /// Where a lap begins in the video, once the two are lined up.
+    private func lapVideoTime(_ lap: Int) -> Double? {
+        guard let engine, let origin = row.timestamp, automaticOffset != nil || adjustment != 0,
+              let at = engine.lapStart(lap) else { return nil }
+        let time = at.timeIntervalSince(origin) - (automaticOffset ?? baseOffset) - adjustment
+        return time > 0 && time < clock.tick.duration ? time : nil
+    }
+
+    private func jump(to lap: Int) {
+        guard let time = lapVideoTime(lap) else { return }
+        clock.send("seek", max(0, time - (lap == 1 ? 12 : 3)))
     }
 
     private var liveNote: some View {
@@ -470,18 +493,20 @@ extension BroadcastMap {
             }
             lastVideo = video
             let began = Date()
-            let cue = await CaptionReader.read(clock)
+            // Once lined up only names matter, which halves the work, so it can look more often.
+            let needsLap = !row.isLive && savedOffset == nil
+            let cue = await CaptionReader.read(clock, lap: needsLap)
             if blind != CaptionReader.blind {
                 blind = CaptionReader.blind
                 AppLog.add("captions", blind ? "Picture came back black" : "Picture readable")
             }
             PowerLog.shared.scanned(seconds: Date().timeIntervalSince(began))
             guard !Task.isCancelled, abs(clock.tick.time-video) < 5 else { continue }
-            if let cue, !cue.caption.isEmpty || cue.remaining != nil || cue.lap != nil {
+            if let cue, !needsLap || !cue.caption.isEmpty || cue.remaining != nil || cue.lap != nil {
                 empty = 0
                 let seen = cue.drivers(in: state.drivers.mapValues(\.fullName))
                 if let lap = cue.lap, lap != lastLap { AppLog.add("captions", "Broadcast lap \(lap), map lap \(state.currentLap ?? 0)") }
-                quiet = (seen.isEmpty || seen == captionDrivers) && cue.lap == lastLap
+                quiet = (seen.isEmpty || seen == captionDrivers) && (!needsLap || cue.lap == lastLap)
                     && (cue.remaining == nil || automaticOffset != nil)
                 if cue.lap != nil { lastLap = cue.lap }
                 if !seen.isEmpty, selected == nil {

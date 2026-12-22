@@ -8,7 +8,7 @@ enum CaptionReader {
     private static let context = CIContext()
     /// True when the last picture was all black, which web players can return for protected or hardware video.
     @MainActor private(set) static var blind = false
-    @MainActor static func read(_ clock: VideoClock) async -> BroadcastCue? {
+    @MainActor static func read(_ clock: VideoClock, lap: Bool = true) async -> BroadcastCue? {
         if let player = clock.native, let item = player.currentItem {
             if clock.output == nil {
                 let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
@@ -23,24 +23,24 @@ enum CaptionReader {
             guard let image = context.createCGImage(scaled, from: scaled.extent) else { return nil }
             blind = isBlack(image)
             if blind { return nil }
-            return await recognize(image)
+            return await recognize(image, lap: lap)
         }
         if let image = await clock.still() {
             blind = isBlack(image)
             if blind { return nil }
-            return await recognize(image)
+            return await recognize(image, lap: lap)
         }
         guard let web = clock.web else { return nil }
-        return await read(web)
+        return await read(web, lap: lap)
     }
-    @MainActor static func read(_ web: WKWebView) async -> BroadcastCue? {
+    @MainActor static func read(_ web: WKWebView, lap: Bool) async -> BroadcastCue? {
         guard web.window != nil, web.bounds.width > 0 else { return nil }
         let config = WKSnapshotConfiguration()
         config.snapshotWidth = NSNumber(value: min(640, web.bounds.width))
         guard let image = try? await web.takeSnapshot(configuration: config).cgImage else { return nil }
         blind = isBlack(image)
         if blind { return nil }
-        return await recognize(image)
+        return await recognize(image, lap: lap)
     }
 
     private static func isBlack(_ image: CGImage) -> Bool {
@@ -62,18 +62,19 @@ enum CaptionReader {
         }.value
     }
 
-    private static func recognize(_ image: CGImage) async -> BroadcastCue? {
+    private static func recognize(_ image: CGImage, lap: Bool) async -> BroadcastCue? {
         return await Task.detached(priority: .utility) {
             // Read only the caption strip and the lap/clock corner. Areas are fractions with a bottom-left origin.
-            guard let lower = text(in: CGRect(x: 0.2, y: 0, width: 0.8, height: 0.42), of: image),
-                  let upper = text(in: CGRect(x: 0, y: 0.72, width: 0.6, height: 0.28), of: image) else { return nil as BroadcastCue? }
+            guard let lower = text(in: CGRect(x: 0.2, y: 0, width: 0.8, height: 0.42), of: image, sure: 0.4) else { return nil as BroadcastCue? }
+            guard let upper = lap ? text(in: CGRect(x: 0, y: 0.72, width: 0.6, height: 0.28), of: image) : [] else { return nil }
             return BroadcastCue(
                 lower: lower.filter { $0.box.midY < 0.37 && $0.box.minX > 0.22 && $0.box.midX < 0.92 }.map(\.text).joined(separator: " "),
                 upper: upper.filter { $0.box.midY > 0.77 && $0.box.midX < 0.37 }.map(\.text).joined(separator: " "))
         }.value
     }
 
-    private static func text(in area: CGRect, of image: CGImage) -> [(text: String, box: CGRect)]? {
+    /// Names are checked against the grid afterwards, so captions can accept a less certain reading.
+    private static func text(in area: CGRect, of image: CGImage, sure: Float = 0.65) -> [(text: String, box: CGRect)]? {
         let w = CGFloat(image.width), h = CGFloat(image.height)
         guard let crop = image.cropping(to: CGRect(x: area.minX * w, y: (1 - area.maxY) * h, width: area.width * w, height: area.height * h)) else { return nil }
         let request = VNRecognizeTextRequest()
@@ -83,7 +84,7 @@ enum CaptionReader {
         request.minimumTextHeight = Float(0.014 / area.height)
         do { try VNImageRequestHandler(cgImage: crop, options: [:]).perform([request]) } catch { return nil }
         return (request.results ?? []).compactMap { found in
-            guard let best = found.topCandidates(1).first, best.confidence > 0.65 else { return nil }
+            guard let best = found.topCandidates(1).first, best.confidence > sure else { return nil }
             let b = found.boundingBox
             return (best.string, CGRect(x: area.minX + b.minX * area.width, y: area.minY + b.minY * area.height,
                                         width: b.width * area.width, height: b.height * area.height))

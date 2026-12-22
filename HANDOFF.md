@@ -97,6 +97,13 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - Race replays now start 300 s before lap 1 so the formation lap shows.
 - `Focus.merge`: on-screen and spoken drivers show together, a spoken team wins, two at most.
 
+### Floating map and extras (23 Dec 2026)
+
+- `FloatingPanel`: drag or flick the map to a corner, pinch to resize, double tap for large/medium, flick off the side to tuck it (the map stops drawing). Its ... menu has size, background and "Beside the video". With the timing tower showing, only the handle drags. Position and size are remembered.
+- Captions tolerate OCR slips (SAIN2, N0RRIS, one wrong letter in names of 7+, joined words). Once a recording is lined up only the name strip is read, every 2.2 s.
+- Speech requests overlap by 1.5 s so names aren't lost when one is renewed.
+- Double tap the video's sides for 10 s, resume where he left off per recording and feed, "Skip to start", and a lap menu that jumps the video.
+
 ## Battery and heat (22 Dec 2026)
 
 - `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.

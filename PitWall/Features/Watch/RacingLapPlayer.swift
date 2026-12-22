@@ -29,6 +29,8 @@ struct RacingLapPlayer: View {
     @State private var nativeRetried = false
     @State private var showSafari = false
     @State private var restoreAt = 0.0
+    @State private var skipped: Double?
+    @State private var savedAt = 0.0
     @Environment(\.openURL) private var openURL
 
     private var directReplay: URL? {
@@ -104,6 +106,7 @@ struct RacingLapPlayer: View {
                     }
                     Button("Browser options") { useBrowser() }
                 }
+                if !row.isLive { Button("Start from the beginning") { clock.send("seek", 0) } }
                 Button("Reload video") {
                     if directReplay != nil {
                         if clock.tick.time > 0 { resumeTime = clock.tick.time }
@@ -141,10 +144,7 @@ struct RacingLapPlayer: View {
         let tall = min(full, h - 88), canFloat = tall >= full * 0.9
         if canFloat && floating {
             let width = tall * 16 / 9, video = CGRect(x: (w - width) / 2, y: 0, width: width, height: tall)
-            let mapWidth = min(300, max(190, w * 0.29)), mapHeight = min(mapWidth * 0.82, tall * 0.46)
-            // Top right is clear of the timing tower (left) and driver captions (bottom).
-            return (video, RacePlacement(map: CGRect(x: w - mapWidth - 10, y: controls ? 54 : 10, width: mapWidth, height: mapHeight),
-                                         strip: CGRect(x: 0, y: tall, width: w, height: h - tall)), true)
+            return (video, RacePlacement(map: video, strip: CGRect(x: 0, y: tall, width: w, height: h - tall), controls: controls), true)
         }
         let width = min(w * 0.66, h * 16 / 9, w - 210), height = width * 9 / 16
         return (CGRect(x: 0, y: (h - height) / 2, width: width, height: height),
@@ -174,7 +174,16 @@ struct RacingLapPlayer: View {
                     .frame(width: box.width, height: box.height)
                     .overlay {
                         if clock.ready && clock.tick.running {
-                            Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } }
+                            Color.clear.contentShape(Rectangle())
+                                .gesture(SpatialTapGesture(count: 2).onEnded { skip($0.location.x < box.width / 2 ? -10 : 10) }
+                                    .exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } }))
+                        }
+                    }
+                    .overlay(alignment: (skipped ?? 0) < 0 ? .leading : .trailing) {
+                        if let skipped {
+                            Label("10s", systemImage: skipped < 0 ? "gobackward" : "goforward").font(.headline)
+                                .padding(14).background(.black.opacity(0.5), in: Capsule()).padding(30)
+                                .transition(.opacity).allowsHitTesting(false)
                         }
                     }
                     .offset(x: box.minX, y: box.minY)
@@ -229,7 +238,11 @@ struct RacingLapPlayer: View {
             }
         }
         .onDisappear { if clock.native != nil { clock.reset() } }
-        .onAppear { if forceMap { showMap = true } }
+        .onAppear {
+            if forceMap { showMap = true }
+            restoreAt = savedPosition
+            if directReplay != nil { resumeTime = savedPosition }
+        }
         .onChange(of: immersive) { _, hidden in clock.mapHidden = hidden }
         .onChange(of: clock.audioLost) { _, lost in
             guard lost, clock.native == nil else { return }
@@ -238,6 +251,7 @@ struct RacingLapPlayer: View {
             restoreAt = position
         }
         .onChange(of: clock.tick) { _, tick in
+            remember(tick)
             guard restoreAt > 0, clock.native == nil, tick.running, tick.duration > restoreAt else { return }
             let target = restoreAt
             restoreAt = 0
@@ -401,6 +415,27 @@ struct RacingLapPlayer: View {
         if immersive { immersive = false; rotate(true) }
     }
 
+    /// Double tap either side of the video.
+    private func skip(_ seconds: Double) {
+        guard !row.isLive, clock.tick.duration > 0 else { return }
+        clock.send("seek", min(clock.tick.duration, max(0, clock.tick.time + seconds)))
+        withAnimation { skipped = seconds }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            withAnimation { skipped = nil }
+        }
+    }
+
+    /// Where he got to in this recording.
+    private var positionKey: String { "pitwall.position." + row.id + "." + (feeds.indices.contains(index) ? feeds[index].name : "") }
+    private var savedPosition: Double { row.isLive ? 0 : UserDefaults.standard.double(forKey: positionKey) }
+    private func remember(_ tick: VideoClock.Tick) {
+        guard !row.isLive, restoreAt == 0, tick.running, tick.time > 60, abs(tick.time - savedAt) > 10 else { return }
+        savedAt = tick.time
+        if tick.duration > 0 && tick.time > tick.duration - 120 { UserDefaults.standard.removeObject(forKey: positionKey) }
+        else { UserDefaults.standard.set(tick.time, forKey: positionKey) }
+    }
+
     private func choose(_ i: Int) {
         guard feeds.indices.contains(i) else { return }
         selection = i
@@ -410,6 +445,7 @@ struct RacingLapPlayer: View {
         tried = []
         backup = 0
         reset()
+        restoreAt = savedPosition
     }
     private func reset() {
         restoreAt = 0

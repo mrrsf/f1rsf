@@ -95,5 +95,14 @@ precondition(Focus.merge(onScreen: ["1"], heard: ["12"]) == ["1", "12"])
 precondition(Focus.merge(onScreen: ["1"], heard: ["16", "44"]) == ["16", "44"])
 precondition(Focus.merge(onScreen: ["63", "12"], heard: ["1"]) == ["63", "12"])
 precondition(Focus.merge(onScreen: ["1"], heard: ["1"]) == ["1"] && Focus.merge(onScreen: [], heard: ["1"]) == ["1"])
-precondition(ScanPace.seconds(quiet: true, lowPower: false, heat: 0, synced: true) == 4)
+precondition(ScanPace.seconds(quiet: true, lowPower: false, heat: 0, synced: true) == 2.2)
 print("Lap finder (\(looks) looks) and focus tests passed")
+
+let seenNames = ["55": "Carlos SAINZ", "1": "Lando NORRIS", "41": "Arvid LINDBLAD", "3": "Max VERSTAPPEN", "63": "George RUSSELL", "27": "Nico HULKENBERG", "31": "Esteban OCON"]
+for (text, want) in [("Carlos SAIN2 WILLIAMS", ["55"]), ("Lando N0RRIS MCLAREN", ["1"]), ("ArvidLINDBLAD RACING BULLS", ["41"]), ("LINDBLAO", ["41"]),
+    ("Max VERSTAPPFN", ["3"]), ("RUSSEL 223 VERSTAPPEN", ["63", "3"]), ("NORRISMCLAREN", ["1"]), ("Nico HÜLKENBERG", ["27"]),
+    ("QATAR AIRWAYS ARAMCO 138 MPH", []), ("SECOND FALCON OCEAN", []), ("PIRELLI PIT STOP 2.5", [])] {
+    let got = BroadcastCue(lower: text, upper: "").drivers(in: seenNames)
+    precondition(got == want, "\(text) \(got)")
+}
+print("Caption misreading tests passed")
