@@ -3,7 +3,9 @@ import WebKit
 
 // Plays a clip through WebKit's managed media source with Pit Wall's scripts and checks the captured sound.
 // The clip's tone rises by 200 Hz every 2 seconds, from 300 Hz.
-final class Check: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
+final class Launch: UIResponder, UIApplicationDelegate {}
+
+@objc(Check) final class Check: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler {
     var window: UIWindow?
     var web: WKWebView!
     var pcm = Data()
@@ -11,7 +13,9 @@ final class Check: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
 
     func file(_ name: String) -> Data { try! Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent(name)) }
 
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        print("CHECK started")
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -19,10 +23,10 @@ final class Check: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
             config.userContentController.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
         config.userContentController.add(self, name: "pitAudio")
-        web = WKWebView(frame: UIScreen.main.bounds, configuration: config)
+        web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 700), configuration: config)
         let root = UIViewController()
         root.view = web
-        window = UIWindow(frame: UIScreen.main.bounds)
+        window = UIWindow(windowScene: scene)
         window?.rootViewController = root
         window?.makeKeyAndVisible()
         let html = """
@@ -47,7 +51,6 @@ final class Check: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
         """
         web.loadHTMLString(html, baseURL: URL(string: "https://weellz.live/"))
         Task { await run() }
-        return true
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -80,4 +83,5 @@ final class Check: UIResponder, UIApplicationDelegate, WKScriptMessageHandler {
         exit(passed ? 0 : 1)
     }
 }
-UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Check.self))
+setvbuf(stdout, nil, _IONBF, 0)
+UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Launch.self))

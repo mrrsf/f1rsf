@@ -31,10 +31,11 @@ jobs:
           cat > "$APP/Info.plist" <<'PL'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.rsf.pitwall.audiocheck</string><key>CFBundleExecutable</key><string>Check</string><key>CFBundleName</key><string>Check</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>1.0</string><key>UILaunchScreen</key><dict/></dict></plist>
+          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.rsf.pitwall.audiocheck</string><key>CFBundleExecutable</key><string>Check</string><key>CFBundleName</key><string>Check</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>1.0</string><key>UILaunchScreen</key><dict/><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict><key>UISceneConfigurationName</key><string>Main</string><key>UISceneDelegateClassName</key><string>Check</string></dict></array></dict></dict></dict></plist>
           PL
           codesign -s - --force "$APP"
           xcrun simctl bootstatus "$ID" -b >/dev/null
           xcrun simctl install "$ID" "$APP"
-          perl -e 'alarm 240; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck 2>&1 | tee "$RUNNER_TEMP/out.txt" | grep CHECK || true
+          perl -e 'alarm 150; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck 2>&1 | tee "$RUNNER_TEMP/out.txt" | cut -c1-1500 || true
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep Check || true
           grep -q "CHECK PASSED" "$RUNNER_TEMP/out.txt"
