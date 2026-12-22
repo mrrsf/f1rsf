@@ -5,8 +5,26 @@ import WebKit
 /// Copies the sound a player is already making, so names can be recognised without the microphone.
 /// The sound itself still plays normally. Nothing is stored.
 enum PlayerAudio {
+    /// iPhone pages normally hand streams to Apple's player, which hides sound and picture from the app.
+    /// This makes the page use its own bundled engine (hls.js) instead. It must run before the page's scripts.
+    /// Peer connections are switched off so that engine can never share video with other viewers.
+    static let engineScript = """
+    (() => {
+      if(location.hostname!=='weellz.live') return;
+      for(const k of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel']) {
+        try { Object.defineProperty(window,k,{value:undefined,configurable:false,writable:false}); } catch {}
+      }
+      if(!window.MediaSource && !window.ManagedMediaSource) return;
+      const original=HTMLMediaElement.prototype.canPlayType;
+      HTMLMediaElement.prototype.canPlayType=function(type){ return /mpegurl/i.test(type) ? '' : original.call(this,type); };
+      if(!window.MediaSource) window.MediaSource=window.ManagedMediaSource;
+      if(!window.SourceBuffer && window.ManagedSourceBuffer) window.SourceBuffer=window.ManagedSourceBuffer;
+      window.__pitEngine=true;
+    })();
+    """
+
     /// Runs inside the video's own frame. Routing the sound can't be undone on a page, so anything known
-    /// not to work is refused first, and silence is reported so the app can reload the video.
+    /// not to work is refused first.
     static let script = """
     (() => {
       if(!['weellz.live','ok.ru','hakunamatata5.org','vidsonic.net'].includes(location.hostname)) return;
@@ -44,10 +62,10 @@ enum PlayerAudio {
             acc=0; count=0;
           }
         }
-        if(peak>0.0005) heard=true;
+        if(peak>0.0005){ if(!heard) post({quiet:false}); heard=true; }
         else if(!heard && !v.muted && v.volume>0){
           quiet+=input.duration;
-          if(quiet>8 && !told){ told=true; post({silent:true}); }
+          if(quiet>8 && !told){ told=true; post({quiet:true}); }
         }
       }
       window.__pitAudio = async want => {
@@ -59,7 +77,8 @@ enum PlayerAudio {
         const src=v.currentSrc||'';
         const buffered=!!v.srcObject || src.startsWith('blob:');
         const hls=src.toLowerCase().includes('.m3u8');
-        if(!buffered && !hls){
+        if(!buffered && (hls || location.hostname==='weellz.live')) return window.__pitEngine ? 'blocked:native' : 'needs:engine';
+        if(!buffered){
           let same=false; try{ same=new URL(src).origin===location.origin; }catch{}
           if(!same && v.crossOrigin===null) return 'blocked:file';
         }
@@ -75,8 +94,17 @@ enum PlayerAudio {
           }
           node.connect(proc);
           current=v; heard=false; quiet=0; told=false;
-          return 'on:'+(buffered?'buffered':hls?'hls':'file');
+          return 'on:'+(buffered?'buffered':'file');
         } catch(e) { return 'blocked:'+(e.name||'error'); }
+      };
+      // A still for reading captions. Only the page's own engine allows it.
+      window.__pitFrame = () => {
+        const v=video();
+        if(!v || v.readyState<2 || !(v.currentSrc||'').startsWith('blob:') || !v.videoWidth) return '';
+        const w=Math.min(1280,v.videoWidth), h=Math.round(w*v.videoHeight/v.videoWidth);
+        const c=window.__pitCanvas||(window.__pitCanvas=document.createElement('canvas'));
+        if(c.width!==w||c.height!==h){ c.width=w; c.height=h; }
+        try { c.getContext('2d').drawImage(v,0,0,w,h); return c.toDataURL('image/jpeg',0.8).split(',')[1]||''; } catch { return ''; }
       };
       // A call or a trip out of the app can suspend the sound. Bring it back.
       setInterval(()=>{ if(ctx && current && !current.paused && ctx.state!=='running') ctx.resume().catch(()=>{}); },1000);

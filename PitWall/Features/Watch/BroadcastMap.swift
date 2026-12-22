@@ -135,7 +135,15 @@ struct BroadcastMap: View {
                         Toggle("Listen to commentary", isOn: $listen)
                         Toggle("Use the microphone instead", isOn: $microphone)
                         if ear.status == .blocked {
-                            Button("Try direct audio again") { clock.forgetAudioBlocked(); earRetry += 1 }
+                            Button("Try direct audio again") {
+                                clock.forgetAudioBlocked()
+                                clock.engineFailed = false
+                                clock.wantsWebEngine = false
+                                earRetry += 1
+                            }
+                        }
+                        if clock.audioQuiet {
+                            Button("I can’t hear the video either") { clock.undoAudio() }
                         }
                         if ear.status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                             Button("Open Settings") { UIApplication.shared.open(url) }
@@ -255,7 +263,8 @@ extension BroadcastMap {
         return blind ? "No picture" : "No captions"
     }
     private var earNote: String? {
-        switch ear.status {
+        if ear.status == .listening, clock.audioQuiet { return "No sound in the video yet" }
+        return switch ear.status {
         case .headphones: "The microphone can’t hear headphones"
         case .denied: "Tap the ear to allow access in Settings"
         case .blocked: "This player won’t share its sound"

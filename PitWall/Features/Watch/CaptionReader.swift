@@ -25,6 +25,11 @@ enum CaptionReader {
             if blind { return nil }
             return await recognize(image)
         }
+        if let image = await clock.still() {
+            blind = isBlack(image)
+            if blind { return nil }
+            return await recognize(image)
+        }
         guard let web = clock.web else { return nil }
         return await read(web)
     }

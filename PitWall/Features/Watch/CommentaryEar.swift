@@ -131,6 +131,9 @@ import Speech
                 clock.audioBlocked = true
                 set(.blocked)
             }
+        } else if answer == "needs:engine" {
+            if clock.engineFailed || clock.wantsWebEngine { clock.audioBlocked = true; set(.blocked) }
+            else { clock.reloadWithEngine() }
         } else if answer.hasPrefix("blocked") {
             AppLog.add("commentary", "Direct audio \(answer)")
             clock.rememberAudioBlocked()

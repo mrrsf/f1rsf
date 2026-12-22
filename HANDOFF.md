@@ -71,7 +71,10 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 ### Commentary listening (22 Dec 2026)
 
 1.0.28 used the microphone; Raphael said it worked about 75% of the time. He doesn't want the microphone, so later builds take the player's own sound.
-- `PlayerAudio.swift`: web players go through Web Audio inside the video's frame (16 kHz mono to the app); native MP4 uses an audio tap. Native HLS can't be tapped. NOT confirmed on a phone: iOS may return silence for streamed web video. If 8 s are silent, the video reloads at the same place and that host is remembered as blocked for this iOS version ("Try direct audio again" in the ear menu clears it).
+- `PlayerAudio.swift`: web players go through Web Audio inside the video's frame (16 kHz mono to the app); native MP4 uses an audio tap. Native HLS can't be tapped.
+- 1.0.29 showed "This player won't share its sound" on weellz.live: on iPhone the page uses Apple's HLS player. `engineScript` makes it use its bundled hls.js (ManagedMediaSource) instead, only when Auto is listening, because this engine loses AirPlay video. It also removes WebRTC so nothing is shared peer to peer. Tested on the Pi in Chromium imitating an iPhone: real sound captured and stills readable. NOT yet confirmed on a phone.
+- The Qatar recording is silent for its first 5+ minutes, so silence no longer means blocked; the ear menu offers "I can't hear the video either" to undo it. If the engine doesn't start, the app returns to Apple's player.
+- With that engine, `VideoClock.still()` gives `CaptionReader` a real picture.
 - The microphone is off by default and only used if turned on in the ear menu. Screen recording (ReplayKit) was offered as a fallback; he chose direct audio.
 - `CommentaryEar.swift`: on-device `SFSpeechRecognizer` only. Highlight lasts 15 s or until someone else is named. The log shows each match and the words heard, for example `Lando NORRIS (heard "nor is")`; use it to add mishearings.
 - `CommentaryCue.swift` (tested in `Tests/BroadcastCue`): nicknames and mishearings for all drivers since 2021, but only those in the current session can match. A team name highlights both cars, unless one of its drivers was named just before ("Leclerc in the Ferrari").

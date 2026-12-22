@@ -408,6 +408,15 @@ struct RacingLapPlayer: View {
         attempt += 1
     }
     private func advance() {
+        if clock.webEngine && clock.tick.time < 1 {
+            AppLog.add("commentary", "The page's own engine didn't start, going back to Apple's player")
+            let position = restoreAt
+            clock.engineFailed = true
+            reset()
+            clock.audioBlocked = true
+            restoreAt = position
+            return
+        }
         if !row.isLive && clock.tick.time > 30 {
             // Recordings may have different pre-roll. Do not silently jump to another recording mid-race.
             failed = true
@@ -480,6 +489,14 @@ private struct LapFrame: UIViewRepresentable {
         config.allowsPictureInPictureMediaPlayback = true
         config.preferences.isElementFullscreenEnabled = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        // Direct commentary needs the page's own engine. Otherwise leave Apple's player alone, since it supports AirPlay.
+        let defaults = UserDefaults.standard
+        let auto = defaults.bool(forKey: "pitwall.watch.captionAssist") && !defaults.bool(forKey: "pitwall.watch.useMicrophone")
+            && defaults.object(forKey: "pitwall.watch.listen") as? Bool != false
+        clock.webEngine = url.host == "weellz.live" && !clock.engineFailed && (auto || clock.wantsWebEngine)
+        if clock.webEngine {
+            config.userContentController.addUserScript(WKUserScript(source: PlayerAudio.engineScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
         config.userContentController.addUserScript(WKUserScript(source: VideoClock.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         config.userContentController.add(context.coordinator, name: "pitClock")
         config.userContentController.addUserScript(WKUserScript(source: PlayerAudio.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
@@ -681,7 +698,10 @@ private struct LapFrame: UIViewRepresentable {
             if message.name == "pitAudio" {
                 guard clock.web === web, let body = message.body as? [String: Any] else { return }
                 if let pcm = body["pcm"] as? String { clock.onAudio?(pcm) }
-                else if body["silent"] != nil { clock.audioWentSilent() }
+                else if let quiet = body["quiet"] as? Bool, quiet != clock.audioQuiet {
+                    clock.audioQuiet = quiet
+                    AppLog.add("commentary", quiet ? "Connected, but the recording is silent so far" : "Hearing the recording")
+                }
                 return
             }
             if host == "vidsonic.net", let payload = message.body as? [String: String],

@@ -57,12 +57,20 @@ import AVKit
     var onAudio: ((String) -> Void)?
     /// This player refuses to share its sound.
     var audioBlocked = false
-    /// Set when sharing silenced the video, so the player reloads it.
+    /// Sharing works but nothing has been heard yet. Recordings can open with minutes of silence.
+    @Published var audioQuiet = false
+    /// The page is using its own playback engine, which exposes sound and picture.
+    var webEngine = false
+    /// Use that engine the next time the video loads.
+    var wantsWebEngine = false
+    /// It didn't start on this visit, so don't try again until the player is reopened.
+    var engineFailed = false
+    /// Set when the player must reload, to change engine or to undo sharing.
     @Published var audioLost = false
 
     private var audioKey: String? {
         guard let host = frame?.securityOrigin.host else { return nil }
-        return "pitwall.audio.blocked.\(UIDevice.current.systemVersion).\(host)"
+        return "pitwall.audio.blocked.v2.\(UIDevice.current.systemVersion).\(host)"
     }
     func rememberAudioBlocked() {
         audioBlocked = true
@@ -79,9 +87,24 @@ import AVKit
                                                         arguments: ["want": on], in: frame, contentWorld: .page)
         return answer as? String ?? "waiting"
     }
-    func audioWentSilent() {
+    /// A still of the video for reading captions, when the page allows it.
+    func still() async -> CGImage? {
+        guard webEngine, native == nil, let web, let frame else { return nil }
+        let answer = try? await web.callAsyncJavaScript("return window.__pitFrame ? window.__pitFrame() : ''",
+                                                        arguments: [:], in: frame, contentWorld: .page)
+        guard let text = answer as? String, text.count < 4_000_000, let data = Data(base64Encoded: text) else { return nil }
+        return UIImage(data: data)?.cgImage
+    }
+    func reloadWithEngine() {
+        guard !wantsWebEngine else { return }
+        AppLog.add("commentary", "Reloading the video with the page's own engine to reach its sound")
+        wantsWebEngine = true
+        audioLost = true
+    }
+    func undoAudio() {
         guard !audioBlocked else { return }
-        AppLog.add("commentary", "Direct audio came back silent, reloading the video without it")
+        AppLog.add("commentary", "Direct audio turned off for this player, reloading the video")
+        wantsWebEngine = false
         rememberAudioBlocked()
         audioLost = true
     }
@@ -89,6 +112,8 @@ import AVKit
     func reset() {
         audioBlocked = false
         audioLost = false
+        audioQuiet = false
+        webEngine = false
         replayBuffer?.stop()
         replayBuffer = nil
         replaySource = nil
