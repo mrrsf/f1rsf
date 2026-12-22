@@ -142,9 +142,6 @@ struct BroadcastMap: View {
                                 earRetry += 1
                             }
                         }
-                        if clock.audioQuiet {
-                            Button("I can’t hear the video either") { clock.undoAudio() }
-                        }
                         if ear.status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                             Button("Open Settings") { UIApplication.shared.open(url) }
                         }
@@ -314,6 +311,9 @@ extension BroadcastMap {
                     && (cue.remaining == nil || automaticOffset != nil)
                 lastLap = cue.lap
                 if let number = seen, selected == nil {
+                    if captionDriver != number {
+                        AppLog.add("captions", "\(state.drivers[number]?.fullName ?? number) on screen (read \"\(cue.caption.prefix(60))\")")
+                    }
                     captionDriver = number
                     lastMatch = Date()
                 }

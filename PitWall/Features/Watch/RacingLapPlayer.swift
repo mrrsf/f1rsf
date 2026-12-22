@@ -493,7 +493,7 @@ private struct LapFrame: UIViewRepresentable {
         let defaults = UserDefaults.standard
         let auto = defaults.bool(forKey: "pitwall.watch.captionAssist") && !defaults.bool(forKey: "pitwall.watch.useMicrophone")
             && defaults.object(forKey: "pitwall.watch.listen") as? Bool != false
-        clock.webEngine = url.host == "weellz.live" && !clock.engineFailed && (auto || clock.wantsWebEngine)
+        clock.webEngine = PlayerAudio.engineHosts.contains(url.host ?? "") && !clock.engineFailed && (auto || clock.wantsWebEngine)
         if clock.webEngine {
             config.userContentController.addUserScript(WKUserScript(source: PlayerAudio.engineScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
@@ -698,6 +698,7 @@ private struct LapFrame: UIViewRepresentable {
             if message.name == "pitAudio" {
                 guard clock.web === web, let body = message.body as? [String: Any] else { return }
                 if let pcm = body["pcm"] as? String { clock.onAudio?(pcm) }
+                else if let problem = body["problem"] as? String { AppLog.add("commentary", "Audio problem: \(problem.prefix(80))") }
                 else if let quiet = body["quiet"] as? Bool, quiet != clock.audioQuiet {
                     clock.audioQuiet = quiet
                     AppLog.add("commentary", quiet ? "Connected, but the recording is silent so far" : "Hearing the recording")

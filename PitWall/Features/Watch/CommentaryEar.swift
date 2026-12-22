@@ -29,7 +29,7 @@ import Speech
     private var last: CommentaryCue.Mention?
     private var heardAt = Date.distantPast
     private var failures = 0
-    private var asleep = 0
+    private var waited = 0
     private var loggedErrors = Set<Int>()
 
     /// Runs until cancelled. `wanted` turns false when a driver is pinned or the map is hidden.
@@ -41,7 +41,7 @@ import Speech
         set(.off)
         defer { if owner == mine { stop(clock); set(.off); drivers = []; clock.onAudio = nil } }
         failures = 0
-        asleep = 0
+        waited = 0
         clock.onAudio = { [sink] base64 in
             if let buffer = PlayerAudio.buffer(base64) { sink.append(buffer) }
         }
@@ -77,6 +77,10 @@ import Speech
         if source == nil {
             guard await ready() else { return }
             if microphone { await startMicrophone(clock) } else { await connect(clock) }
+        } else if source == .web, sink.silentFor > 6, !(await clock.shareAudio(true)).hasPrefix("on") {
+            // A new feed or a reloaded page, not a fault.
+            stop(clock)
+            set(.connecting)
         } else if sink.silentFor > 6 {
             AppLog.add("commentary", "Sound stopped arriving, reconnecting")
             failures += 1
@@ -123,14 +127,11 @@ import Speech
         }
         let answer = await clock.shareAudio(true)
         if answer.hasPrefix("on") {
+            waited = 0
             begin(.web, answer)
-        } else if answer == "asleep" {
-            asleep += 1
-            if asleep >= 5 {
-                AppLog.add("commentary", "Direct audio: iOS wouldn't start the audio engine")
-                clock.audioBlocked = true
-                set(.blocked)
-            }
+        } else if answer.hasPrefix("waiting") {
+            waited += 1
+            if waited == 12 { AppLog.add("commentary", "Still no audio data (\(answer))") }
         } else if answer == "needs:engine" {
             if clock.engineFailed || clock.wantsWebEngine { clock.audioBlocked = true; set(.blocked) }
             else { clock.reloadWithEngine() }

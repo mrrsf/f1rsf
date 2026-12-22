@@ -65,12 +65,12 @@ import AVKit
     var wantsWebEngine = false
     /// It didn't start on this visit, so don't try again until the player is reopened.
     var engineFailed = false
-    /// Set when the player must reload, to change engine or to undo sharing.
+    /// Set when the player must reload, to change engine.
     @Published var audioLost = false
 
     private var audioKey: String? {
         guard let host = frame?.securityOrigin.host else { return nil }
-        return "pitwall.audio.blocked.v2.\(UIDevice.current.systemVersion).\(host)"
+        return "pitwall.audio.blocked.v3.\(UIDevice.current.systemVersion).\(host)"
     }
     func rememberAudioBlocked() {
         audioBlocked = true
@@ -85,7 +85,9 @@ import AVKit
         if on, let audioKey, UserDefaults.standard.bool(forKey: audioKey) { return "blocked:remembered" }
         let answer = try? await web.callAsyncJavaScript("return window.__pitAudio ? await window.__pitAudio(want) : 'blocked:page'",
                                                         arguments: ["want": on], in: frame, contentWorld: .page)
-        return answer as? String ?? "waiting"
+        guard let answer = answer as? String else { return "waiting" }
+        if answer == "needs:engine", !PlayerAudio.engineHosts.contains(frame.securityOrigin.host) { return "blocked:unsupported player" }
+        return answer
     }
     /// A still of the video for reading captions, when the page allows it.
     func still() async -> CGImage? {
@@ -101,14 +103,6 @@ import AVKit
         wantsWebEngine = true
         audioLost = true
     }
-    func undoAudio() {
-        guard !audioBlocked else { return }
-        AppLog.add("commentary", "Direct audio turned off for this player, reloading the video")
-        wantsWebEngine = false
-        rememberAudioBlocked()
-        audioLost = true
-    }
-
     func reset() {
         audioBlocked = false
         audioLost = false

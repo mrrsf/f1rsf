@@ -71,9 +71,10 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 ### Commentary listening (22 Dec 2026)
 
 1.0.28 used the microphone; Raphael said it worked about 75% of the time. He doesn't want the microphone, so later builds take the player's own sound.
-- `PlayerAudio.swift`: web players go through Web Audio inside the video's frame (16 kHz mono to the app); native MP4 uses an audio tap. Native HLS can't be tapped.
-- 1.0.29 showed "This player won't share its sound" on weellz.live: on iPhone the page uses Apple's HLS player. `engineScript` makes it use its bundled hls.js (ManagedMediaSource) instead, only when Auto is listening, because this engine loses AirPlay video. It also removes WebRTC so nothing is shared peer to peer. Tested on the Pi in Chromium imitating an iPhone: real sound captured and stills readable. NOT yet confirmed on a phone.
-- The Qatar recording is silent for its first 5+ minutes, so silence no longer means blocked; the ear menu offers "I can't hear the video either" to undo it. If the engine doesn't start, the app returns to Apple's player.
+- `PlayerAudio.swift`: native MP4 uses an audio tap; native HLS can't be tapped. For web players (weellz.live, hakunamatata5.org) `engineScript` makes the page use its bundled hls.js instead of Apple's player, copies the AAC segments as they're appended, and `script` decodes them around the playback position and sends 16 kHz mono to the app. Only when Auto is listening, because that engine loses AirPlay video. WebRTC is removed so nothing is shared peer to peer.
+- CONFIRMED on his phone (1.0.30): Web Audio (`createMediaElementSource`) connects but gets silence while the race is audible. Don't go back to it.
+- `Tests/PlayerAudio` + workflow "Player audio on iPhone": runs those scripts in WebKit on an iPhone simulator with a generated clip and checks the captured sound against the original. Chromium on the Pi is not proof.
+- Recordings can start with minutes of real silence (Qatar: 5+), so silence never means blocked.
 - With that engine, `VideoClock.still()` gives `CaptionReader` a real picture.
 - The microphone is off by default and only used if turned on in the ear menu. Screen recording (ReplayKit) was offered as a fallback; he chose direct audio.
 - `CommentaryEar.swift`: on-device `SFSpeechRecognizer` only. Highlight lasts 15 s or until someone else is named. The log shows each match and the words heard, for example `Lando NORRIS (heard "nor is")`; use it to add mishearings.
