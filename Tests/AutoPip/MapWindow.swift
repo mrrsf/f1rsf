@@ -1,11 +1,12 @@
-import AVKit
+@preconcurrency import AVKit
 import CoreText
 import UIKit
 
 /// iOS's own small window for a video in Apple's player, with the map drawn onto the picture.
-/// iOS opens it by itself however the app is left. Each picture is copied from the player, the map is drawn on it,
-/// and it's shown in a display layer that sits unseen behind the real video until the window opens.
-@MainActor final class MapWindow: NSObject, AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate {
+/// iOS opens it by itself however the app is left. Each picture is copied from the player and the map is drawn on it.
+/// It's the kind of window video calls use. Tried in a simulator (check/autopip, experiment 4): the ordinary kind fed with
+/// our own pictures never opened by itself, and Apple's video layer is black inside this kind, so it shows our pictures.
+@MainActor final class MapWindow: NSObject, AVPictureInPictureControllerDelegate {
     /// The track and the next 45 seconds of every car, as written by `BroadcastMap.pictureMap`.
     struct Picture: Decodable {
         struct Car: Decodable { let id, name, color: String; let star: Bool; let at: [[Double]?] }
@@ -19,7 +20,8 @@ import UIKit
         var display: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
     }
 
-    let screen = Screen()
+    private let screen = Screen()
+    private let inside = AVPictureInPictureVideoCallViewController()
     private(set) var pip: AVPictureInPictureController?
     private let player: AVPlayer
     var map: () -> String? = { nil }
@@ -29,12 +31,6 @@ import UIKit
     var changed: (Bool) -> Void = { _ in }
     /// The window froze or never got a picture, so the plain one is the better choice.
     var failed: () -> Void = {}
-    /// Pictures a second while the app is open.
-    var idlePace = 1.0
-    /// Tell iOS the video has no end, so it shows no progress bar.
-    var endless = false
-    /// Ask iOS for the window the moment the app starts to close, as well as letting it decide.
-    var push = false
 
     private var output: AVPlayerItemVideoOutput?
     private weak var item: AVPlayerItem?
@@ -57,13 +53,19 @@ import UIKit
     private var resumed = 0
     private var problem = ""
 
-    init(player: AVPlayer) {
+    /// `source` is the view the window grows out of: the real video.
+    init(player: AVPlayer, source: UIView) {
         self.player = player
         super.init()
         screen.display.videoGravity = .resizeAspect
         screen.isUserInteractionEnabled = false
+        inside.preferredContentSize = CGSize(width: 960, height: 540)
+        inside.view.backgroundColor = .black
+        screen.frame = inside.view.bounds
+        screen.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        inside.view.addSubview(screen)
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        let pip = AVPictureInPictureController(contentSource: .init(sampleBufferDisplayLayer: screen.display, playbackDelegate: self))
+        let pip = AVPictureInPictureController(contentSource: .init(activeVideoCallSourceView: source, contentViewController: inside))
         pip.delegate = self
         self.pip = pip
         let center = NotificationCenter.default
@@ -117,7 +119,6 @@ import UIKit
         changed(true)
         refresh()
         pace(slow: false)
-        if push && !open { pip?.startPictureInPicture() }
     }
 
     @objc private func gone() { closed = true }
@@ -140,7 +141,7 @@ import UIKit
     private func pace(slow: Bool) {
         timer?.invalidate()
         // One picture a second in the app keeps the window ready. Outside it runs at full speed.
-        let timer = Timer(timeInterval: slow ? 1 / idlePace : 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } }
+        let timer = Timer(timeInterval: slow ? 1 : 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         step()
@@ -157,6 +158,7 @@ import UIKit
         drop()
         let size = now.presentationSize
         guard size.width > 1, size.height > 1 else { return nil }
+        inside.preferredContentSize = CGSize(width: 960, height: 960 * size.height / size.width)
         let width = min(1280, size.width), height = (width * size.height / size.width / 2).rounded() * 2
         let made = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -264,7 +266,7 @@ import UIKit
 
     // MARK: iOS's window
 
-    func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { openedAt = Date(); c.invalidatePlaybackState() }
+    func pictureInPictureControllerDidStartPictureInPicture(_ c: AVPictureInPictureController) { openedAt = Date() }
     func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         problem = "refused (\((error as NSError).code))"
         log("Map window refused: \((error as NSError).domain) \((error as NSError).code)")
@@ -279,22 +281,5 @@ import UIKit
         if !restoring && UIApplication.shared.applicationState == .background { pausedByHim = true; player.pause() }
         restoring = false
         if !away && enabled { pace(slow: true) }
-    }
-    func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) {
-        pausedByHim = !playing
-        if playing { wasPlaying = true; player.play() } else { player.pause() }
-        c.invalidatePlaybackState()
-    }
-    func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange {
-        // The layer's clock is the phone's, so place the recording around it.
-        guard !endless, let length = player.currentItem?.duration, length.isNumeric else { return CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity) }
-        return CMTimeRange(start: CMClockGetTime(CMClockGetHostTimeClock()) - player.currentTime(), duration: length)
-    }
-    func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool { player.timeControlStatus == .paused }
-    func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {}
-    func pictureInPictureController(_ c: AVPictureInPictureController, skipByInterval interval: CMTime, completion: @escaping () -> Void) {
-        player.seek(to: player.currentTime() + interval, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-            Task { @MainActor in c.invalidatePlaybackState(); completion() }
-        }
     }
 }
