@@ -26,6 +26,14 @@ func picture() -> CGImage {
     return g.makeImage()!
 }
 let full = picture()
+import Vision
+try? FileManager.default.createDirectory(atPath: "shots", withIntermediateDirectories: true)
+try? NSBitmapImageRep(cgImage: full).representation(using: .jpeg, properties: [.compressionFactor: 0.7])!.write(to: URL(fileURLWithPath: "shots/tower.jpg"))
+for (label, cpu, level) in [("default", false, VNRequestTextRecognitionLevel.accurate), ("cpu", true, .accurate), ("fast", false, .fast)] {
+    let r = VNRecognizeTextRequest(); r.recognitionLevel = level; r.recognitionLanguages = ["en-US"]; r.usesLanguageCorrection = false
+    if cpu, let list = try? r.supportedComputeStageDevices[.main], let device = list.first(where: { if case .cpu = $0 { return true }; return false }) { r.setComputeDevice(device, for: .main) }
+    do { try VNImageRequestHandler(cgImage: full, options: [:]).perform([r]); print("READ raw \(label): \((r.results ?? []).count) found, \((r.results ?? []).prefix(12).compactMap { $0.topCandidates(1).first?.string })") } catch { print("READ raw \(label) ERROR \(error)") }
+}
 for (width, quality) in [(1920, 0.7), (1920, 0.35), (1280, 0.7), (1280, 0.35), (854, 0.6), (640, 0.6)] {
     let height = width * 9 / 16
     let g = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!

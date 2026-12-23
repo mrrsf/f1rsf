@@ -50,7 +50,11 @@ enum PictureReader {
         request.usesLanguageCorrection = false
         request.recognitionLanguages = ["en-US"]
         request.minimumTextHeight = Float(height / area.height)
-        do { try VNImageRequestHandler(cgImage: crop, options: [:]).perform([request]) } catch { return nil }
+        #if os(macOS)
+        // Test machines have no neural engine.
+        if let device = try? request.supportedComputeStageDevices[.main]?.first(where: { if case .cpu = $0 { return true }; return false }) { request.setComputeDevice(device, for: .main) }
+        #endif
+        do { try VNImageRequestHandler(cgImage: crop, options: [:]).perform([request]) } catch { print("READ error \(error)"); return nil }
         return (request.results ?? []).compactMap { found in
             guard let best = found.topCandidates(1).first, best.confidence > sure else { return nil }
             let b = found.boundingBox
