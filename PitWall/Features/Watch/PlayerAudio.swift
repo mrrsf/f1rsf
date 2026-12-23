@@ -260,7 +260,7 @@ enum PlayerAudio {
         if(!peek){
           let url; try { url=window.jwplayer().getPlaylistItem().file; } catch {}
           if(!url || !window.Hls) return 'none';
-          peek=document.createElement('video');
+          peek=document.createElement('video'); peek.id='pitpeek';
           peek.muted=true; peek.playsInline=true; peek.disableRemotePlayback=true;
           peek.style.cssText='position:fixed;left:0;bottom:0;width:2px;height:2px;pointer-events:none';
           document.body.appendChild(peek);

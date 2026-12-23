@@ -142,6 +142,11 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - He reported swiping out didn't always start picture in picture. Same approach as Jellyjam's `PiPHandle`: act on `willResignActiveNotification` (earlier than `scenePhase`), claim the audio session, and retry up to 12 times. The map is sent to the page every 12 s beforehand, so leaving only flips the switch.
 - Landscape layouts now use the whole screen, including the camera side (84 pt was left black on the Duo); buttons stay in the safe area through `clear`.
 
+### Swiping out stopped the video (23 Dec 2026)
+
+- 1.0.41 on his phone: leaving the app just stopped the race. Suspects, not confirmed: `PipMix` treated a refused window as him closing it and paused the race, and `leaveApp()` activated the audio session. Both removed/fixed; the map window is now off by default (`pitwall.player.mapWindow`). If the window never opened, the race resumes on return.
+- `[window] What happened:` lists timed page events (mode, pause, hidden) for each time he leaves. Use it before changing this again.
+
 ## Battery and heat (22 Dec 2026)
 
 - `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.

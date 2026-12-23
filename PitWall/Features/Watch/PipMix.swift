@@ -104,7 +104,7 @@ enum PipMix {
           out.srcObject=stream;
           out.addEventListener('pause',()=>{ if(active){ race()?.pause(); nodes.forEach(n=>{ try{n.stop();}catch{} }); planned=null; } });
           out.addEventListener('play',()=>{ if(active) race()?.play().catch(()=>{}); });
-          out.addEventListener('webkitpresentationmodechanged',()=>{ if(active && stats.shown && out.webkitPresentationMode==='inline'){ window.__pitMix.closed=true; window.__pitMix.stop(); race()?.pause(); } if(out.webkitPresentationMode==='picture-in-picture') stats.shown=true; });
+          out.addEventListener('webkitpresentationmodechanged',()=>{ if(active && stats.shown && out.webkitPresentationMode==='inline'){ const v=race(), early=performance.now()-stats.at<2500; window.__pitMix.stop(); if(early){ v?.play().catch(()=>{}); window.__pitTransport('pipOn',0); } else v?.pause(); } if(out.webkitPresentationMode==='picture-in-picture') stats.shown=true; });
           draw(); const warm=setInterval(draw,200); setTimeout(()=>clearInterval(warm),2000);
           await out.play().catch(e=>{ stats.error='play '+e.name; });
           return out.webkitSupportsPresentationMode && out.webkitSupportsPresentationMode('picture-in-picture') ? 'ready' : 'waiting';

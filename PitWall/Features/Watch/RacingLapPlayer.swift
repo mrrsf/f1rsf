@@ -19,7 +19,7 @@ struct RacingLapPlayer: View {
     let mini: Bool
     @AppStorage("pitwall.player.autoPip") private var autoPip = true
     @AppStorage("pitwall.player.liveActivity") private var liveActivity = true
-    @AppStorage("pitwall.player.mixMap") private var mixMap = true
+    @AppStorage("pitwall.player.mapWindow") private var mixMap = false
     @GestureState private var holding = false
     @State private var rateBeforeHold = 1.0
     init(row: RacingLap.Session, showMap: Bool = false, mini: Bool = false) {
@@ -124,7 +124,7 @@ struct RacingLapPlayer: View {
                     Button("Browser options") { useBrowser() }
                 }
                 Toggle("Small window when I leave the app", isOn: $autoPip)
-                if autoPip { Toggle("Include the map in it", isOn: $mixMap) }
+                if autoPip { Toggle("Include the map in it (testing)", isOn: $mixMap) }
                 Toggle("Lock Screen and Dynamic Island", isOn: $liveActivity)
                 if !row.isLive { Button("Start from the beginning") { clock.send("seek", 0) } }
                 Button("Reload video") {

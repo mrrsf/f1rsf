@@ -51,7 +51,7 @@ import AVKit
     private static var mixBadKey: String { "pitwall.mix.bad." + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") }
     private var mixAllowed: Bool {
         let defaults = UserDefaults.standard
-        return webEngine && native == nil && rate == 1 && defaults.object(forKey: "pitwall.player.mixMap") as? Bool != false && !defaults.bool(forKey: Self.mixBadKey)
+        return webEngine && native == nil && rate == 1 && defaults.bool(forKey: "pitwall.player.mapWindow") && !defaults.bool(forKey: Self.mixBadKey)
     }
 
     func prepareMix() {
@@ -77,13 +77,20 @@ import AVKit
         guard native == nil, ready, tick.running || tick.buffering, !leftForPip, let web, let frame else { return }
         leftForPip = true
         mixing = mixPrepared && mapReady && mixAllowed
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
         web.callAsyncJavaScript("""
             const wait=ms=>new Promise(r=>setTimeout(r,ms));
+            const T=window.__pitTrail=[], t0=performance.now(), note=x=>{ if(T.length<40) T.push(Math.round(performance.now()-t0)+' '+x); };
+            if(!window.__pitWatched){
+              window.__pitWatched=true;
+              for(const e of ['pause','play','playing','waiting','webkitpresentationmodechanged','enterpictureinpicture','leavepictureinpicture'])
+                document.addEventListener(e,x=>{ const n=x.target, l=window.__pitTrail; if(l && l.length<40 && n.id!=='pitpeek') l.push(Math.round(performance.now()-window.__pitLeft)+' '+(n.id==='pitmix'?'map:':'')+(e==='webkitpresentationmodechanged'?'mode '+n.webkitPresentationMode:e)); },true);
+              document.addEventListener('visibilitychange',()=>window.__pitTrail?.push(Math.round(performance.now()-window.__pitLeft)+(document.hidden?' hidden':' visible')));
+            }
+            window.__pitLeft=t0;
             if(mix && window.__pitMix && await window.__pitMix.start()==='on') return 'map and video';
             const v=[...document.querySelectorAll('video')].filter(x=>x.id!=='pitmix').sort((a,b)=>b.clientWidth-a.clientWidth)[0];
             let tries=0;
+            note('ask, paused '+v?.paused+', ready '+v?.readyState+', can '+v?.webkitSupportsPresentationMode?.('picture-in-picture'));
             // The first ask can be ignored, for example just after coming back.
             for(;tries<12 && v && v.webkitPresentationMode!=='picture-in-picture';tries++){ window.__pitTransport('pipOn',0); await wait(70); }
             return (v?.webkitPresentationMode||'none')+(v?.paused?' paused':' playing')+' after '+tries;
@@ -98,10 +105,12 @@ import AVKit
         leftForPip = false
         mixing = false
         guard let web, let frame else { return }
-        web.callAsyncJavaScript("const r=window.__pitMix?window.__pitMix.stop():''; if(!r) window.__pitTransport('pipOff',0); return r",
+        web.callAsyncJavaScript("const r=window.__pitMix?window.__pitMix.stop():''; if(!r) window.__pitTransport('pipOff',0); const T=(window.__pitTrail||[]).join(', '), never=!T.includes('mode picture-in-picture'); window.__pitTrail=null; if(never) window.__pitTransport('play',0); return JSON.stringify({trail:T,report:r})",
                                 arguments: [:], in: frame, in: .page) { result in
-            guard let text = (try? result.get()) as? String, let data = text.data(using: .utf8),
-                  let report = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            func open(_ text: String?) -> [String: Any]? { text?.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
+            let whole = open((try? result.get()) as? String)
+            AppLog.add("window", "What happened: \(whole?["trail"] as? String ?? "no answer")")
+            guard let report = open(whole?["report"] as? String) else { return }
             func number(_ key: String) -> Double { (report[key] as? NSNumber)?.doubleValue ?? 0 }
             let seconds = number("seconds"), moved = number("video")
             AppLog.add("window", "Back after \(Int(seconds))s: race moved \(Int(moved))s, \(Int(number("draws"))) pictures, \(Int(number("dark")))/\(Int(number("looks"))) black, sound in \(Int(number("loud"))), resumed \(Int(number("resumed"))) \(report["error"] as? String ?? "")")
