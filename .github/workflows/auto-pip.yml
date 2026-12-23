@@ -33,10 +33,10 @@ jobs:
           xcrun simctl install "$ID" "$APP"
           xcrun simctl launch "$ID" com.apple.Preferences || true; sleep 5
           mkdir -p shots
-          for MODE in quiet hum voice manual full; do
+          for MODE in hum voice stream full; do
             echo "##### $MODE"
-            (sleep 17; xcrun simctl launch "$ID" com.apple.Preferences; sleep 7; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE.jpg") >/dev/null 2>&1 &
-            perl -e 'alarm 75; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck $MODE 2>&1 | grep CHECK | cut -c1-420 || true
+            (sleep 12; xcrun simctl launch "$ID" com.apple.Preferences; sleep 26; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE.jpg") >/dev/null 2>&1 &
+            perl -e 'alarm 95; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck $MODE 2>&1 | grep CHECK | cut -c1-420 || true
             wait
             xcrun simctl terminate "$ID" com.rsf.pitwall.audiocheck || true
             xcrun simctl terminate "$ID" com.apple.Preferences || true

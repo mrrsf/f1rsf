@@ -52,7 +52,7 @@ final class LayerView: UIView {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
-        let native = mode == "quiet" || mode == "hum" || mode == "voice" || mode == "manual"
+        let native = mode != "full"
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         let config = WKWebViewConfiguration()
@@ -101,7 +101,7 @@ final class LayerView: UIView {
           for(let i=0;i<2;i++) await new Promise((y,n)=>{ b[i].onupdateend=y; b[i].onerror=n; b[i].appendBuffer(clips[i][1]); });
           s.endOfStream(); await v.play();
         } catch(e){ window.S.fail=String(e); } });
-        function info(){ return JSON.stringify({draws:window.S.draws,moved:+window.S.moved.toFixed(1),changes:window.S.changes,paused:v.paused,fail:window.S.fail,ev:window.S.events.slice(-6)}); }
+        function info(){ return JSON.stringify({draws:window.S.draws,moved:+window.S.moved.toFixed(1),changes:window.S.changes,resumed:window.S.resumed||0,paused:v.paused,fail:window.S.fail,ev:window.S.events.slice(-6)}); }
         function draw(){
           const S=window.S, t=v.currentTime; S.draws++; if(t>last&&t-last<3) S.moved+=t-last; last=t;
           g.fillStyle='#000'; g.fillRect(0,0,960,540); if(v.videoWidth) g.drawImage(v,0,0,960,540);
@@ -109,6 +109,7 @@ final class LayerView: UIView {
           g.fillStyle='rgba(0,0,0,.6)'; g.fillRect(620,20,320,240); g.strokeStyle='#fff'; g.lineWidth=6; g.strokeRect(660,60,240,160);
           g.fillStyle='#f80'; g.beginPath(); g.arc(660+(S.draws*2)%240,60,12,0,7); g.fill(); g.font='bold 34px sans-serif'; g.fillText('MAP '+S.draws,680,150);
         }
+        setInterval(()=>{ if(v.paused && window.S.moved>1){ window.S.resumed=(window.S.resumed||0)+1; v.play().catch(()=>{}); } },400);
         setInterval(()=>{ draw(); if(\(native) && !busy){ busy=true; const u=c.toDataURL('image/jpeg',.7); window.webkit.messageHandlers.frame.postMessage({jpeg:u.slice(u.indexOf(',')+1),info:info()}); busy=false; } },40);
         </script>
         """, baseURL: URL(string: "https://example.com/"))
@@ -120,7 +121,17 @@ final class LayerView: UIView {
         print("CHECK mode \(mode) supported \(AVPictureInPictureController.isPictureInPictureSupported())")
         try? await Task.sleep(for: .seconds(6))
         if mode == "hum" {
-            print("CHECK hum", await js("const a=new AudioContext(),o=a.createOscillator(),n=a.createGain(); n.gain.value=.002; o.connect(n).connect(a.destination); o.start(); await a.resume(); window.hum=a; return a.state"))
+            print("CHECK hum", await js("const a=new AudioContext(),o=a.createOscillator(),n=a.createGain(); n.gain.value=.05; o.connect(n).connect(a.destination); o.start(); await a.resume(); window.hum=a; return a.state"))
+        }
+        if mode == "stream" {
+            print("CHECK stream", await js("""
+            const o=document.createElement('video'); o.id='o'; o.playsInline=true; o.style.width='300px'; document.body.appendChild(o);
+            const a=new AudioContext(),d=a.createMediaStreamDestination(),n=a.createOscillator(),q=a.createGain(); q.gain.value=.05; n.connect(q).connect(d); n.start(); await a.resume();
+            const st=c.captureStream(25); d.stream.getAudioTracks().forEach(t=>st.addTrack(t)); o.srcObject=st;
+            for(const e of ['pause','play']) o.addEventListener(e,()=>note('mix '+e));
+            setInterval(()=>{ if(o.paused) o.play().catch(()=>{}); },400);
+            await o.play(); return 'playing'
+            """))
         }
         if mode == "manual" { pip?.startPictureInPicture() }
         if mode == "full" {
@@ -132,7 +143,7 @@ final class LayerView: UIView {
             await o.play(); await new Promise(r=>setTimeout(r,800)); try{ o.webkitEnterFullscreen(); }catch(e){ return 'refused '+e; } return 'asked '+o.webkitPresentationMode
             """))
         }
-        for i in 0..<30 {
+        for i in 0..<50 {
             try? await Task.sleep(for: .seconds(1))
             let state = UIApplication.shared.applicationState.rawValue
             if mode == "full" {
