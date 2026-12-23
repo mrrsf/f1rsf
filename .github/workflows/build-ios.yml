@@ -4,11 +4,10 @@ name: Build Pit Wall (iOS)
 # and publishes the install page at https://f1rsf.web.app.
 # Secrets (Settings > Secrets and variables > Actions), never in the repo:
 #   APPLE_TEAM_ID, BUILD_CERTIFICATE_BASE64, P12_PASSWORD, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_BASE64, FIREBASE_SERVICE_ACCOUNT
+# Normal builds are made on the Pi 400 (~/pitwall/pi/build.sh --publish). Run this one by hand when the Lock Screen
+# extension, icons or project.yml change, or for TestFlight.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["PitWall/**", "PitWallLive/**", "Shared/**", "Assets.xcassets/**", "project.yml", ".github/workflows/build-ios.yml", "scripts/**", "install/**"]
 
 permissions:
   contents: read
@@ -58,7 +57,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          VER="1.0.${{ github.run_number }}"
+          LIVE="$(curl -sf https://f1rsf.web.app/manifest.plist | grep -oE '1\.0\.[0-9]+' | head -1)"
+          VER="1.0.$((${LIVE##*.}+1))"   # one more than the published version, same as the Pi
           BUILD="$(date -u +%Y%m%d%H%M)"
           echo "VER=$VER" >> "$GITHUB_ENV"; echo "BUILD=$BUILD" >> "$GITHUB_ENV"
           xcodegen generate --spec project.yml

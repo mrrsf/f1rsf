@@ -162,3 +162,11 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - `LeaveScript.swift` now asks again whenever the window shuts before it has stayed open 1.5 s, and plays again after early pauses. After that, closing or pausing is treated as the viewer's choice.
 - Leaving also stops the hidden search for the race start (it was running in that log) and restarts it on return. `holdOpen()` asks iOS for extra running time. `nudgeWindow()` asks again once the app is in the background.
 - `node Tests/LeaveScript/run.js` tests the script against a pretend video. Not confirmed on a real iPhone.
+
+## Building on the Pi 400 (23 Dec 2026)
+
+- `~/pitwall/pi/build.sh --publish` (xtool) builds, signs ad hoc and publishes to f1rsf.web.app. No GitHub needed. Commit first.
+- It swaps the freshly built program into `~/pitwall/pi/base.ipa`, the last Xcode build, because the Pi reuses that build's Lock Screen extension, icons and Info.plist. If `PitWallLive`, `Shared`, `Assets.xcassets` or `project.yml` changed since `base.commit`, it stops: run the GitHub workflow by hand, then refresh both files.
+- New iPhone registered: run `~/pitwall/pi/profiles.py` first.
+- Pi builds don't go to TestFlight. GitHub no longer builds on push.
+- The Pi cannot run the iOS 27 `@State` macro, so `build.sh` swaps it for a plain wrapper (`PiState`) in its own copy of the sources.
