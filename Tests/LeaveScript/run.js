@@ -3,7 +3,7 @@ const fs=require('fs'),t=fs.readFileSync(__dirname+'/../../PitWall/Features/Watc
 const F=Object.getPrototypeOf(async function(){}).constructor, pop=new F(t[1]+t[3]), leave=new F('mix',t[1]+t[7]), back=new F(t[9]), wait=ms=>new Promise(r=>setTimeout(r,ms));
 function phone(shuts,ignores=0){
   const h={}; const fire=e=>(h[e]||[]).slice().forEach(f=>f());
-  const v={id:'',clientWidth:300,paused:false,webkitPresentationMode:'inline',asks:0,
+  const v={id:'',clientWidth:300,paused:false,webkitPresentationMode:'inline',asks:0,webkitSupportsPresentationMode:()=>true,
     addEventListener:(e,f)=>(h[e]??=[]).push(f), removeEventListener:(e,f)=>h[e]=(h[e]||[]).filter(x=>x!==f),
     play(){ v.paused=false; return Promise.resolve(); }, pause(){ if(!v.paused){ v.paused=true; setTimeout(()=>fire('pause'),1); } },
     set(m){ if(v.webkitPresentationMode===m) return; v.webkitPresentationMode=m; setTimeout(()=>fire('webkitpresentationmodechanged'),1); },
