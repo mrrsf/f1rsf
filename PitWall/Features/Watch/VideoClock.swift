@@ -24,7 +24,8 @@ import AVKit
     @Published var tick = Tick()
     /// Playback speed. Above 2x the sound is off and the picture drops to the lightest quality.
     @Published private(set) var rate = 1.0
-    private var leftForPip = false
+    /// Out of the app with the video carrying on in the system's small window.
+    private(set) var leftForPip = false
     static let speeds = [1, 1.5, 2, 4, 6]
     static func label(_ rate: Double) -> String { (rate == rate.rounded() ? String(Int(rate)) : String(rate)) + "×" }
 

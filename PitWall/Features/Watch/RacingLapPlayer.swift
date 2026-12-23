@@ -14,6 +14,7 @@ struct RacingLapPlayer: View {
     /// Shrunk to the small window: just the video and the floating map.
     let mini: Bool
     @AppStorage("pitwall.player.autoPip") private var autoPip = true
+    @AppStorage("pitwall.player.liveActivity") private var liveActivity = true
     @Environment(\.scenePhase) private var phase
     @GestureState private var holding = false
     @State private var rateBeforeHold = 1.0
@@ -119,6 +120,7 @@ struct RacingLapPlayer: View {
                     Button("Browser options") { useBrowser() }
                 }
                 Toggle("Small window when I leave the app", isOn: $autoPip)
+                Toggle("Lock Screen and Dynamic Island", isOn: $liveActivity)
                 if !row.isLive { Button("Start from the beginning") { clock.send("seek", 0) } }
                 Button("Reload video") {
                     if directReplay != nil {

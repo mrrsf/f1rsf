@@ -77,7 +77,8 @@ struct BroadcastMap: View {
             automaticOffset = savedOffset
             follow(force: true)
         }
-        .onChange(of: clock.tick) { _, _ in follow() }
+        .onChange(of: clock.tick) { _, _ in follow(); publish() }
+        .onChange(of: activeDrivers) { _, _ in publish() }
         .onChange(of: activeDrivers) { _, drivers in engine?.selectedDrivers = drivers }
         .onChange(of: selected) { _, driver in if driver != nil { captionDrivers = [] } }
         .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
@@ -85,13 +86,14 @@ struct BroadcastMap: View {
         .task(id: "\(autoRead)-\(listen)-\(microphone)-\(earRetry)") {
             guard autoRead, listen else { return }
             await ear.run(clock: clock,
-                          wanted: { selected == nil && !clock.mapHidden && phase == .active && ProcessInfo.processInfo.thermalState != .critical },
+                          wanted: { selected == nil && !clock.mapHidden && (phase == .active || (clock.leftForPip && !microphone)) && ProcessInfo.processInfo.thermalState != .critical },
                           microphone: microphone,
                           people: { timing?.drivers.values.map { .init(number: $0.number, name: $0.fullName, team: $0.teamName) } ?? [] })
         }
-        .onDisappear { engine?.pause() }
+        .onDisappear { engine?.pause(); RaceActivityController.shared.end() }
         .onChange(of: phase) { _, value in
-            if value == .background { engine?.pause() }
+            engine?.timingOnly = value == .background
+            if value == .background && !clock.leftForPip { engine?.pause() }
             if value == .active && row.isLive { live.start(token: settings.usableF1TVToken) }
         }
     }
@@ -111,6 +113,33 @@ struct BroadcastMap: View {
         adjustment = value
         UserDefaults.standard.set(value, forKey: syncKey)
         follow(force: true)
+    }
+
+    /// The Lock Screen and Dynamic Island.
+    private func publish() {
+        guard clock.tick.running, !unsynced, let state = shown else { return }
+        var now = RaceActivity.ContentState()
+        if let engine, !row.isLive, let first = engine.lapStart(1), engine.currentTime < first { now.preRace = true }
+        now.lap = state.currentLap
+        now.total = state.totalLaps
+        switch state.flag {
+        case .safetyCar: (now.flag, now.flagColor) = ("Safety car", "FFC906")
+        case .vsc, .vscEnding: (now.flag, now.flagColor) = (state.flag == .vsc ? "VSC" : "VSC ending", "FFC906")
+        case .red: (now.flag, now.flagColor) = ("Red flag", "FF4B4B")
+        case .yellow, .doubleYellow: (now.flag, now.flagColor) = ("Yellow", "FFE94D")
+        case .chequered: (now.flag, now.flagColor) = ("Finished", "FFFFFF")
+        case .green, .unknown: break
+        }
+        func car(_ line: TimingRow, _ note: String) -> RaceActivity.Car {
+            .init(position: line.position, code: state.drivers[line.number]?.tla ?? line.number,
+                  color: state.drivers[line.number]?.teamColorHex ?? "888888", note: note)
+        }
+        now.top = state.rows.prefix(3).map { car($0, $0.position == 1 ? "Leader" : $0.gapToLeader) }
+        now.focus = activeDrivers.compactMap { number in
+            state.rows.first { $0.number == number }.map { car($0, selected != nil ? "Pinned" : captionDrivers.contains(number) ? "On TV" : "Mentioned") }
+        }
+        RaceActivityController.shared.show(title: row.weekend.replacingOccurrences(of: " Grand Prix", with: ""), session: row.session,
+                                           state: now, inApp: phase == .active)
     }
 
     private func follow(force: Bool = false) {
