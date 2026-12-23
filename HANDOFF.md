@@ -120,6 +120,16 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - `leaveApp()` logs the result as `[video] Leaving the app`.
 - `AppSettings.mph`: asked in setup, or once by an alert for existing installs; in Settings too. Data stays in km/h internally.
 
+### Lock Screen and Dynamic Island (23 Dec 2026)
+
+- New widget extension `PitWallLive` (com.rsf.pitwall.live) with `Shared/RaceActivity.swift`; `RaceActivityController` starts it while a synced race plays and ends it when the player closes. Shows lap, top three with gaps, who's in focus, and SC/VSC/red flags.
+- Updates come from the app itself, so they only continue if iOS keeps the app running while the video plays in picture in picture. `[island] Updated N times while the app was closed` shows whether that works.
+- `ReplayEngine.timingOnly` stops position and car-data downloads outside the app.
+
+### Freezing fixed (23 Dec 2026)
+
+- 1.0.38 froze about every second on Malaysia (called Bahrain in OpenF1's data): a 4 h recording with a very late start, so the hidden search looked before the race and kept a second stream loading for 45 s+. `LapFinder` now aims from the real lap times, skips red-flag laps, waits for his video to have 6 s in hand, stops after two stalls, 26 looks or 40 s, and tries once per recording per launch.
+
 ## Battery and heat (22 Dec 2026)
 
 - `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.

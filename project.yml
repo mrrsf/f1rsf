@@ -8,7 +8,10 @@ targets:
     platform: iOS
     sources:
       - path: PitWall
+      - path: Shared
       - path: Assets.xcassets
+    dependencies:
+      - target: PitWallLive
     info:
       path: build/Info.plist
       properties:
@@ -22,6 +25,8 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UIBackgroundModes: [fetch, audio]
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
         NSMicrophoneUsageDescription: Only used if you turn on the microphone for commentary. Pit Wall listens for driver names to highlight them on the map. Audio stays on your phone and is never saved.
         NSSpeechRecognitionUsageDescription: Pit Wall recognises driver names in the commentary on your phone. Nothing is sent or saved.
         BGTaskSchedulerPermittedIdentifiers: [com.rsf.pitwall.refresh]
@@ -39,4 +44,29 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
+        ARCHS: arm64
+  PitWallLive:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PitWallLive
+      - path: Shared
+    info:
+      path: build/LiveInfo.plist
+      properties:
+        CFBundleDisplayName: Pit Wall
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rsf.pitwall.live
+        PRODUCT_NAME: PitWallLive
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
         ARCHS: arm64

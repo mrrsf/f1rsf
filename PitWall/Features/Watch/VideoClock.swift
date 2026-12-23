@@ -24,7 +24,8 @@ import AVKit
     @Published var tick = Tick()
     /// Playback speed. Above 2x the sound is off and the picture drops to the lightest quality.
     @Published private(set) var rate = 1.0
-    private var leftForPip = false
+    /// Out of the app with the video carrying on in the system's small window.
+    private(set) var leftForPip = false
     static let speeds = [1, 1.5, 2, 4, 6]
     static func label(_ rate: Double) -> String { (rate == rate.rounded() ? String(Int(rate)) : String(rate)) + "×" }
 
@@ -136,14 +137,16 @@ import AVKit
         return UIImage(data: data)?.cgImage
     }
     /// The top-left corner of the picture at another moment, without moving the viewer's video.
-    func peek(at time: Double) async -> (image: CGImage?, supported: Bool) {
-        guard webEngine, native == nil, let web, let frame else { return (nil, false) }
+    func peek(at time: Double) async -> (image: CGImage?, state: Peek) {
+        guard webEngine, native == nil, let web, let frame else { return (nil, .unsupported) }
         let answer = try? await web.callAsyncJavaScript("return window.__pitPeek ? await window.__pitPeek(t) : 'none'",
                                                         arguments: ["t": time], in: frame, contentWorld: .page)
-        guard let text = answer as? String, text != "none" else { return (nil, false) }
-        guard text.count < 2_000_000, let data = Data(base64Encoded: text) else { return (nil, true) }
-        return (UIImage(data: data)?.cgImage, true)
+        guard let text = answer as? String, text != "none" else { return (nil, .unsupported) }
+        if text == "busy" { return (nil, .busy) }
+        guard text.count < 2_000_000, let data = Data(base64Encoded: text) else { return (nil, .fine) }
+        return (UIImage(data: data)?.cgImage, .fine)
     }
+    enum Peek { case fine, unsupported, busy }
     func endPeek() {
         guard let web, let frame else { return }
         web.callAsyncJavaScript("if(window.__pitPeekEnd) window.__pitPeekEnd()", arguments: [:], in: frame, in: .page) { _ in }

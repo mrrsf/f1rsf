@@ -275,10 +275,13 @@ enum PlayerAudio {
           peeker.loadSource(url); peeker.attachMedia(peek);
           if(!(await until(()=>peek.readyState>=1,12000))) return 'none';
         }
+        // The viewer's own video comes first: wait until it has some in hand, and give up if it's struggling.
+        const spare=()=>{ const m=video(); if(!m) return 0; for(let i=0;i<m.buffered.length;i++) if(m.buffered.start(i)<=m.currentTime+0.3 && m.buffered.end(i)>m.currentTime) return m.buffered.end(i)-m.currentTime; return 0; };
+        if(!(await until(()=>spare()>6 || video()?.paused,6000)) && spare()<2) return 'busy';
         const v=peek;
         v.currentTime=t;
         await new Promise(r=>setTimeout(r,60));
-        if(!(await until(()=>!v.seeking && v.readyState>=2,9000))) return '';
+        if(!(await until(()=>!v.seeking && v.readyState>=2,6000))) return '';
         const c=document.createElement('canvas'); c.width=900; c.height=450;
         try { c.getContext('2d').drawImage(v,0,0,v.videoWidth*0.3,v.videoHeight*0.267,0,0,900,450); return c.toDataURL('image/jpeg',0.85).split(',')[1]||''; } catch { return ''; }
       };

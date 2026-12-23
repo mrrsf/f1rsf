@@ -37,6 +37,8 @@ final class ReplayEngine {
     let state = SessionState()
 
     var isPlaying = false
+    /// Out of the app: keep the timing up to date but don't download positions or car data nobody can see.
+    @ObservationIgnored var timingOnly = false
     var speed: Double = 1 { didSet { positions.setSpeed(speed, playing: isPlaying) } }
     var currentTime: Date
     var startTime: Date
@@ -181,7 +183,7 @@ final class ReplayEngine {
                 self.currentTime = self.positions.renderDate()
                 if self.currentTime >= self.endTime { self.pause(); return }
                 self.refresh()
-                Task { await self.ensureChunks(around: self.currentTime) }
+                if !self.timingOnly { Task { await self.ensureChunks(around: self.currentTime) } }
                 try? await Task.sleep(nanoseconds: 250_000_000)
             }
         }
@@ -199,7 +201,7 @@ final class ReplayEngine {
         currentTime = min(max(date, startTime), endTime)
         positions.seek(to: currentTime)
         refresh()
-        Task { await ensureChunks(around: currentTime) }
+        if !timingOnly { Task { await ensureChunks(around: currentTime) } }
     }
 
     func skip(_ seconds: TimeInterval) { seek(to: currentTime.addingTimeInterval(seconds)) }
@@ -242,6 +244,7 @@ final class ReplayEngine {
     }
 
     private func updateTelemetry() {
+        if timingOnly { return }
         var shown: [String: CarTelemetry] = [:]
         let minute = Int(currentTime.timeIntervalSince(startTime) / 60)
         for d in selectedDrivers {

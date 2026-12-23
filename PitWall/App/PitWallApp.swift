@@ -16,7 +16,7 @@ struct PitWallApp: App {
                 .overlay(alignment: .top) {
                     UpdateBanner().animation(.spring(response: 0.4, dampingFraction: 0.8), value: Updater.shared.newVersion)
                 }
-                .onAppear { Updater.shared.check() }
+                .onAppear { Updater.shared.check(); RaceActivityController.shared.clearOld() }
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 .task {
