@@ -35,7 +35,7 @@ final class Launch: UIResponder, UIApplicationDelegate {}
           s.endOfStream(); await v.play();
         } catch(e){ window.fail=String(e); } });
         </script>
-        """, baseURL: URL(string: "https://example.com/"))
+        """, baseURL: URL(string: "https://weellz.live/"))
         Task {
             try? await Task.sleep(for: .seconds(6))
             func js(_ code: String) async -> String { (try? await web.callAsyncJavaScript(code, contentWorld: .page)) as? String ?? "none" }
