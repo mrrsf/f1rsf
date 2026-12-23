@@ -7,3 +7,4 @@ DerivedData/
 *.mobileprovision
 install/public/
 .DS_Store
+install/.firebase/
