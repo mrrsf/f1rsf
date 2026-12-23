@@ -175,7 +175,10 @@ struct RacingLapPlayer: View {
         let tall = min(full, h - 86), canFloat = tall >= full * 0.9
         if canFloat && floating {
             let width = tall * 16 / 9, video = CGRect(x: (w - width) / 2, y: 0, width: width, height: tall)
-            return (video, RacePlacement(map: video, strip: CGRect(x: 0, y: tall, width: w, height: h - tall), controls: controls, movable: !immersive), true)
+            // The map keeps clear of the camera and clock. The video still runs behind them.
+            let left = max(video.minX, safe.minX), right = min(video.maxX, safe.maxX)
+            let room = right - left > 200 ? CGRect(x: left, y: 0, width: right - left, height: tall) : video
+            return (video, RacePlacement(map: room, strip: CGRect(x: 0, y: tall, width: w, height: h - tall), controls: controls, movable: !immersive), true)
         }
         let width = min(w * 0.68, h * 16 / 9, safe.maxX - 210), height = width * 9 / 16
         return (CGRect(x: 0, y: (h - height) / 2, width: width, height: height),

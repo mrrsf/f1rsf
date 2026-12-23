@@ -37,8 +37,8 @@ struct SwipeAway: UIViewRepresentable {
             delegate = self
         }
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            guard start == nil, numberOfTouches <= 1, let window = view, let point = touches.first?.location(in: window),
-                  point.y > window.bounds.height - max(20, window.safeAreaInsets.bottom) - 4 else { start = nil; return }
+            guard let window = view, let point = touches.first?.location(in: window),
+                  point.y > window.bounds.height - max(36, window.safeAreaInsets.bottom + 8) else { start = nil; return }
             start = point
             Self.lastTouch = Date()
         }
@@ -46,7 +46,11 @@ struct SwipeAway: UIViewRepresentable {
             guard let from = start, let point = touches.first?.location(in: view) else { return }
             let up = from.y - point.y, across = abs(point.x - from.x)
             if across > 30 && across > up { start = nil }
-            else if up > 12 { start = nil; action() }
+            else if up > 12 {
+                start = nil
+                action()
+                state = .failed   // done with this finger, even if the app leaves before it lifts
+            }
         }
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { start = nil; state = .failed }
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { start = nil; state = .failed }

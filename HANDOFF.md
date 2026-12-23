@@ -2,7 +2,7 @@
 
 ## START HERE: where things stand
 
-Latest: 1.0.48. Build and publish with `~/pitwall/pi/build.sh --publish` on the Pi 400 (see "Building on the Pi 400"). Read this section first. Older notes further down about leaving the app are history.
+Latest: 1.0.49. Build and publish with `~/pitwall/pi/build.sh --publish` on the Pi 400 (see "Building on the Pi 400"). Read this section first. Older notes further down about leaving the app are history.
 
 **His 1.0.47 report (log, a 30 s video and a screenshot)**
 
@@ -18,6 +18,14 @@ Latest: 1.0.48. Build and publish with `~/pitwall/pi/build.sh --publish` on the 
 - The swipe reacts after 12 points rather than 28 and is re-armed after every return. If the window is missed, the log says why: `Leaving without the small window: swipe armed/not armed, finger seen ...`.
 - Black-picture players: no more video search. The map asks him to pick the lap when the number changes ("Pick the lap").
 - "Not synced" no longer runs down the side one letter at a time. One small window button (bottom bar), which uses the new method. The old one there used the old method.
+
+**Changed in 1.0.49, not confirmed on his phone**
+
+- The floating map stays clear of the camera and clock column (his Qatar screenshot had a third of it underneath).
+- `SwipeAway`: a finger still down as the app left could make it ignore every later swipe. Fixed. The bottom strip it watches is also taller (36 points or more).
+- The map window's hidden video is 2x1 instead of 4x3, it showed as a dot in the corner of the picture.
+- Raphael says he'll do any native stream porting himself. Claude isn't working on that.
+- Belgium: he's been told to try the "OvertakeFans" feed under the ⋯ menu (hakunamatata5.org, readable picture and sound). If it works for him, prefer it automatically where the first feed is ok.ru.
 
 **Next**
 

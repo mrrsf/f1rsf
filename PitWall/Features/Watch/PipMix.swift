@@ -96,7 +96,7 @@ enum PipMix {
           ctx=new (window.AudioContext||window.webkitAudioContext)();
           dest=ctx.createMediaStreamDestination(); meter=ctx.createAnalyser();
           out=document.createElement('video'); out.id='pitmix'; out.muted=true; out.playsInline=true;
-          out.style.cssText='position:fixed;right:0;bottom:0;width:4px;height:3px;pointer-events:none';
+          out.style.cssText='position:fixed;right:0;bottom:0;width:2px;height:1px;pointer-events:none';
           document.body.appendChild(out);
           draw();
           const stream=canvas.captureStream(FPS);
