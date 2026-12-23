@@ -3,7 +3,8 @@ import WebKit
 
 // Can a page keep drawing video plus a map into one picture-in-picture window after the app is left?
 final class Launch: UIResponder, UIApplicationDelegate {}
-@objc(Check) final class Check: UIResponder, UIWindowSceneDelegate {
+@objc(Check) final class Check: UIResponder, UIWindowSceneDelegate, WKScriptMessageHandler {
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {}
     var window: UIWindow?
     var web: WKWebView!
     func file(_ name: String) -> String { try! Data(contentsOf: Bundle.main.bundleURL.appendingPathComponent(name)).base64EncodedString() }
@@ -16,44 +17,38 @@ final class Launch: UIResponder, UIApplicationDelegate {}
         web = WKWebView(frame: CGRect(x: 0, y: 0, width: 700, height: 700), configuration: config)
         let root = UIViewController(); root.view = web
         window = UIWindow(windowScene: scene); window?.rootViewController = root; window?.makeKeyAndVisible()
-        let mode = ProcessInfo.processInfo.arguments.last ?? "", mix = mode != "plain"
+        for source in [PlayerAudio.engineScript, PlayerAudio.script, PipMix.script] {
+            config.userContentController.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
+        config.userContentController.add(self, name: "pitAudio")
+        let clips = [file("v.mp4"), file("a.mp4")]
         web.loadHTMLString("""
-        <video id=v playsinline style="width:600px;height:340px"></video><video id=m playsinline muted style="width:600px;height:340px"></video><script>
+        <video id=v playsinline style="width:600px;height:340px"></video><script>
         const bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
-        const clips=[['video/mp4;codecs=avc1.42c00d',bytes('\(file("v.mp4"))')],['audio/mp4;codecs=mp4a.40.2',bytes('\(file("a.mp4"))')]];
-        const v=document.getElementById('v'), m=document.getElementById('m'); v.disableRemotePlayback=true; v.loop=true;
+        const clips=[['video/mp4;codecs=avc1.42c00d',bytes('\(clips[0])')],['audio/mp4;codecs=mp4a.40.2',bytes('\(clips[1])')]];
+        const v=document.getElementById('v'); v.disableRemotePlayback=true; v.loop=true;
         const S=window.ManagedMediaSource||window.MediaSource, s=new S(); v.src=URL.createObjectURL(s);
-        let draws=0, frames=0, resumed=0, last='';
         s.addEventListener('sourceopen',async()=>{ try {
           const b=clips.map(([t])=>s.addSourceBuffer(t));
-          for(let i=0;i<2;i++) await new Promise((y,n)=>{ b[i].onupdateend=y; b[i].onerror=n; b[i].appendBuffer(clips[i][1]); });
+          for(let i=0;i<2;i++){ const d=clips[i][1], cuts=[0]; for(let o=0;o+8<=d.length;){ const n=((d[o]<<24)|(d[o+1]<<16)|(d[o+2]<<8)|d[o+3])>>>0; if(String.fromCharCode(...d.slice(o+4,o+8))==='moof') cuts.push(o); o+=n; } cuts.push(d.length);
+            for(let k=0;k+1<cuts.length;k++) await new Promise((y,n)=>{ b[i].onupdateend=y; b[i].onerror=n; b[i].appendBuffer(d.slice(cuts[k],cuts[k+1])); }); }
           s.endOfStream(); await v.play();
-        } catch(e){ last=String(e); } });
-        const c=document.createElement('canvas'); c.width=640; c.height=360; const g=c.getContext('2d',{willReadFrequently:true});
-        setInterval(()=>{ try { g.drawImage(v,0,0,640,360); g.fillStyle='red'; g.beginPath(); g.arc(500+40*Math.cos(Date.now()/500),90+40*Math.sin(Date.now()/500),8,0,7); g.fill(); draws++; } catch(e){ last=String(e); } },40);
-        m.srcObject=c.captureStream(25); m.play().catch(e=>last=String(e));
-        // Try to keep the source going if iOS pauses it.
-        const mode='\(mode)'; let left=false;
-        if(mode==='session' && navigator.audioSession) navigator.audioSession.type='playback';
-        if(mode==='muted') v.muted=true;
-        const again=()=>{ if(left && v.paused){ resumed++; v.play().catch(e=>last='play '+e.name); } };
-        v.addEventListener('pause',()=>setTimeout(again,50)); setInterval(again,500);
-        const count=()=>{ frames++; m.requestVideoFrameCallback(count); }; m.requestVideoFrameCallback&&m.requestVideoFrameCallback(count);
-        window.start=mix=>{ left=true; const x=mix?m:v; if(!x.webkitSupportsPresentationMode||!x.webkitSupportsPresentationMode('picture-in-picture')) return 'unsupported'; x.webkitSetPresentationMode('picture-in-picture'); return 'asked'; };
-        window.look=()=>JSON.stringify({hidden:document.hidden,video:+v.currentTime.toFixed(1),paused:v.paused,resumed,draws,frames,vm:v.webkitPresentationMode,mm:m.webkitPresentationMode,last});
+        } catch(e){ window.fail=String(e); } });
         </script>
         """, baseURL: URL(string: "https://example.com/"))
         Task {
             try? await Task.sleep(for: .seconds(6))
-            await say("before")
-            let r = try? await web.callAsyncJavaScript("return window.start(mix)", arguments: ["mix": mix], contentWorld: .page)
-            print("CHECK \(mode) start \(r ?? "nil")")
+            func js(_ code: String) async -> String { (try? await web.callAsyncJavaScript(code, contentWorld: .page)) as? String ?? "none" }
+            print("CHECK prepare \(await js("return await window.__pitMix.prepare()"))")
+            _ = await js("window.__pitMix.map({x:.65,y:.05,w:.32,ratio:.82,shade:.5,path:[[.1,.1],[.9,.1],[.9,.9],[.1,.9]],from:0,step:.5,count:60,cars:[{id:'1',name:'NOR',color:'#f80',star:true,at:Array.from({length:60},(_,i)=>[.1+i*.013,.1])}]}); window.__pitMix.focus(['1']); return ''")
+            try? await Task.sleep(for: .seconds(2))
+            print("CHECK start \(await js("return await window.__pitMix.start()"))")
             for i in 0..<34 { try? await Task.sleep(for: .seconds(1)); await say("\(i) state \(UIApplication.shared.applicationState.rawValue)") }
-            print("CHECK DONE"); exit(0)
+            print("CHECK stop \(await js("return window.__pitMix.stop()"))"); print("CHECK DONE"); exit(0)
         }
     }
     func say(_ label: String) async {
-        let r = try? await web.callAsyncJavaScript("return window.look()", contentWorld: .page)
+        let r = try? await web.callAsyncJavaScript("return window.__pitMix.look()", contentWorld: .page)
         print("CHECK \(label) \(r ?? "no answer")")
     }
 }

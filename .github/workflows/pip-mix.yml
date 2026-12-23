@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["check/pip"]
-    paths: ["Tests/PipMix/**", ".github/workflows/pip-mix.yml"]
+    paths: ["Tests/PipMix/**", "PitWall/Features/Watch/PipMix.swift", ".github/workflows/pip-mix.yml"]
 permissions:
   contents: read
 jobs:
@@ -21,8 +21,13 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next((d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in v if d["name"].startswith("iPad Pro")), ""))')
           APP="$RUNNER_TEMP/Check.app"; mkdir -p "$APP"
           cp Tests/PlayerAudio/*.mp4 "$APP/"
+          python3 - <<'PY' > "$RUNNER_TEMP/Scripts.swift"
+          for name,path,keys in (('PlayerAudio','PlayerAudio',('engineScript','script')),('PipMix','PipMix',('script',))):
+              s=open('PitWall/Features/Watch/'+path+'.swift').read().split('"""')
+              print('enum '+name+' {'+' '.join('\n static let '+k+' = """'+s[1+2*i]+'"""\n' for i,k in enumerate(keys))+'}')
+          PY
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          xcrun --sdk iphonesimulator swiftc -swift-version 5 -sdk "$SDK" -target "$(uname -m)-apple-ios17.0-simulator" -o "$APP/Check" Tests/PipMix/main.swift
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -sdk "$SDK" -target "$(uname -m)-apple-ios17.0-simulator" -o "$APP/Check" Tests/PipMix/main.swift "$RUNNER_TEMP/Scripts.swift"
           cat > "$APP/Info.plist" <<'PL'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -32,8 +37,8 @@ jobs:
           xcrun simctl bootstatus "$ID" -b >/dev/null
           xcrun simctl install "$ID" "$APP"
           xcrun simctl launch "$ID" com.apple.Preferences || true; sleep 5
-          for MODE in replay muted session; do
-            (sleep 13; xcrun simctl launch "$ID" com.apple.Preferences) &
+          for MODE in mix; do
+            (sleep 16; xcrun simctl launch "$ID" com.apple.Preferences) &
             perl -e 'alarm 100; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck $MODE 2>&1 | cut -c1-400 || true
             xcrun simctl terminate "$ID" com.apple.Preferences || true
           done
