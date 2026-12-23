@@ -288,6 +288,13 @@ struct BroadcastMap: View {
                 ProgressView()
                 Text("Finding the race start…").font(.caption.bold())
                 Text(searchWithVideo ? "The video will jump around, then come back" : "Keep watching, the map will catch up").font(.caption2)
+            } else if blind {
+                // Searching would only jump his video around: every picture from this player comes back black.
+                Text("This player hides its picture from Pit Wall").font(.caption.bold())
+                Text("Play a racing lap. When the lap number changes, pick the new lap here.").font(.caption2)
+                if let total = engine?.state.totalLaps, total > 0, total < 500 {
+                    Menu("Pick the lap") { lapChoices(total) }.font(.caption.bold()).buttonStyle(.bordered)
+                }
             } else if !autoRead {
                 Text("Turn on Auto to line up the map").font(.caption.bold())
             } else if lineUpFailed {
@@ -343,7 +350,7 @@ struct BroadcastMap: View {
     private func lapLabel(_ state: SessionState) -> some View {
         HStack(spacing: 8) {
             if !state.positionsAreExact { Text("Estimated").font(.caption2.bold()) }
-            if unsynced { Text(liningUp ? "Finding start…" : "Not synced").font(.caption.bold()) }
+            if unsynced { if floating && canFloat { Text(liningUp ? "Finding start…" : "Not synced").font(.caption.bold()).lineLimit(1).fixedSize() } }
             else if let engine, !row.isLive, let first = engine.lapStart(1), engine.currentTime < first {
                 if lapVideoTime(1) != nil {
                     Button { jump(to: 1) } label: { Label("Skip to start", systemImage: "forward.end.fill").font(.caption.bold()) }
@@ -382,20 +389,23 @@ struct BroadcastMap: View {
             .font(.caption).foregroundStyle(Theme.secondaryText).lineLimit(1)
     }
 
+    /// He sees the lap number change and picks it: the map jumps to the start of that lap.
+    @ViewBuilder private func lapChoices(_ total: Int) -> some View {
+        ForEach(1...total, id: \.self) { lap in
+            Button("Lap \(lap)") {
+                guard let at = engine?.lapStart(lap), let origin = row.timestamp else { return }
+                change(at.timeIntervalSince(origin) - clock.tick.time - baseOffset)
+                AppLog.add("sync", "He matched lap \(lap) at \(Int(clock.tick.time))s")
+            }
+        }
+    }
     private var syncMenu: some View {
         Menu {
             ForEach([-60,-10,-1,1,10,60], id: \.self) { step in
                 Button(String(format: "%+d seconds", step)) { nudge(Double(step)) }
             }
             if let engine, let total = engine.state.totalLaps, total > 0, total < 500 {
-                Menu("Match start of lap") {
-                    ForEach(1...total, id: \.self) { lap in
-                        Button("Lap \(lap)") {
-                            guard let at = engine.lapStart(lap), let origin = row.timestamp else { return }
-                            change(at.timeIntervalSince(origin) - clock.tick.time - baseOffset)
-                        }
-                    }
-                }
+                Menu("Match start of lap") { lapChoices(total) }
             }
             Button("Find race start again") { change(0); lineUpFailed = false; resync += 1 }
         } label: {
@@ -456,6 +466,7 @@ struct BroadcastMap: View {
     @MainActor private func lineUp() async {
         guard !row.isLive, ["race", "sprint"].contains(row.type ?? ""), adjustment == 0, savedOffset == nil, autoRead,
               clock.ready, let engine, shown != nil, let origin = row.timestamp else { return }
+        if blind { searchWithVideo = false; lineUpFailed = true; return }
         // The other players can't peek, so offer to search with the video itself.
         guard clock.webEngine || searchWithVideo else { lineUpFailed = true; return }
         // One automatic try per recording each time the app is open. After that it's his choice.

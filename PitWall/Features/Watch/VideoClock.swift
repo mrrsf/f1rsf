@@ -71,7 +71,7 @@ import AVKit
         web.callAsyncJavaScript("window.__pitMix.map(JSON.parse(map)); window.__pitMix.focus(focus)", arguments: ["map": map, "focus": mixFocus], in: frame, in: .page) { _ in }
     }
 
-    /// Swiping up in the player: open iOS's small window while Pit Wall is still in front, then go to the Home Screen.
+    /// Swiping up in the player, or its small window button: open iOS's small window while Pit Wall is still in front, then go to the Home Screen.
     var canFloat: Bool { native == nil && ready && (tick.running || tick.buffering) && !leftForPip }
     private var opening = false
     private var extraTime = UIBackgroundTaskIdentifier.invalid
@@ -113,10 +113,36 @@ import AVKit
 
     /// Left some other way (a notification, the lock button): iOS pauses the race, so carry on afterwards.
     private var playingWhenLeft = false
-    func willLeave() { if native == nil && !leftForPip { playingWhenLeft = tick.running } }
+    func willLeave(armed: Bool) {
+        guard native == nil, !leftForPip else { return }
+        playingWhenLeft = tick.running
+        if opening {
+            // Too late to ask for anything else. A request made while closing is what jams the player.
+            if let web, let frame { web.callAsyncJavaScript("window.__pitLate=true", arguments: [:], in: frame, in: .page) { _ in } }
+        } else {
+            let touched = Date().timeIntervalSince(SwipeAway.Swipe.lastTouch)
+            AppLog.add("window", "Leaving without the small window: swipe \(armed ? "armed" : "not armed"), playing \(tick.running), \(touched < 2 ? "finger seen \(Int(touched * 1000)) ms ago" : "no finger seen")")
+        }
+    }
+
+    /// A moment after coming back: is the page's player all right, and can he touch things?
+    private func checkUp() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            StrayWindows.clear()
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, !self.leftForPip, !self.opening, let web = self.web, let frame = self.frame else { return }
+            StrayWindows.clear()
+            let state = try? await web.callAsyncJavaScript(LeaveScript.after, arguments: [:], in: frame, contentWorld: .page)
+            let text = state as? String ?? "no answer"
+            AppLog.add("window", "Settled after coming back: \(text)")
+            if text.hasPrefix("jammed") { self.audioLost = true }   // reloads the player where it was
+        }
+    }
 
     func returnToApp() {
         letGo()
+        if native == nil && ready { checkUp() }
         guard !opening else { return }
         guard leftForPip else {
             if playingWhenLeft && native == nil && !tick.running { send("play") }
@@ -129,14 +155,6 @@ import AVKit
         web.callAsyncJavaScript(LeaveScript.back, arguments: [:], in: frame, in: .page) { [weak self] result in
             func open(_ text: String?) -> [String: Any]? { text?.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
             let whole = open((try? result.get()) as? String)
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(2.5))
-                guard let self, !self.leftForPip, let web = self.web, let frame = self.frame else { return }
-                let state = try? await web.callAsyncJavaScript(LeaveScript.after, arguments: [:], in: frame, contentWorld: .page)
-                let text = state as? String ?? "no answer"
-                AppLog.add("window", "Settled after coming back: \(text)")
-                if text.hasPrefix("jammed") { self.audioLost = true }   // reloads the player where it was
-            }
             AppLog.add("window", "What happened: \(whole?["trail"] as? String ?? "no answer")")
             guard let report = open(whole?["report"] as? String) else { return }
             func number(_ key: String) -> Double { (report[key] as? NSNumber)?.doubleValue ?? 0 }
@@ -513,7 +531,7 @@ struct TransportBar: View {
                 } message: {
                     if clock.levels.isEmpty { Text("This feed manages quality automatically or has one resolution.") }
                 }
-                Button { clock.send("pip") } label: { Image(systemName: "pip.enter") }.accessibilityLabel("Picture in Picture")
+                Button { if clock.native == nil { clock.float(from: "button") } else { clock.send("pip") } } label: { Image(systemName: "pip.enter") }.accessibilityLabel("Picture in Picture")
             }.font(.title3)
         }.onDisappear { clock.scrubbing = false }.padding(.horizontal, 12).padding(room).disabled(!clock.ready)
             .background(Color.black.opacity(overlay ? 0.52 : 1))

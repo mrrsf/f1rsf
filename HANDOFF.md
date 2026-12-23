@@ -1,4 +1,33 @@
-# Pit Wall: handoff (20 Dec 2026)
+# Pit Wall: handoff (updated 23 Dec 2026)
+
+## START HERE: where things stand
+
+Latest: 1.0.48. Build and publish with `~/pitwall/pi/build.sh --publish` on the Pi 400 (see "Building on the Pi 400"). Read this section first. Older notes further down about leaving the app are history.
+
+**His 1.0.47 report (log, a 30 s video and a screenshot)**
+
+1. *Small window, Qatar (weellz.live):* it WORKED on his iPhone for the first time. Swipe at 3:25:48, window with map and video open after 1.06 s, 10 s outside, race moved 10 s, 245 pictures, none black, sound in 9 of 9 checks, back in the player and playing. So map+video in the window, with sound, is confirmed.
+2. *Second swipe, 3:26:08:* iOS took the swipe itself (app inactive 62 ms after ours began), so the window was refused. Two other exits (3:25:39 and 3:26:38) never reached our swipe code at all. So iOS doesn't always hand over the swipe. Cause not known.
+3. *"Everything continued playing but touching it did nothing":* touches still worked after the good trip (he jumped to lap 13 four seconds later), and he reports them dead later, so the refused attempt is the likely trigger. Likely cause, NOT proven: WebKit's own see-through UIWindow for picture in picture stays on top when iOS cancels the window. A stuck gesture is the other suspect.
+4. *The video, Belgium (ok.ru):* "Search with the video" jumped his race around 12 times and failed, four times over. That player gives the app a black picture ("Picture came back black"), so it can never read the lap number. It should not have been offered. It also blocks its sound, so no names or captions there either.
+
+**Changed in 1.0.48, none of it confirmed on his phone yet**
+
+- `StrayWindows.clear()` 1 s and 2.5 s after coming back: lets touches through any leftover WebKit window, frees stuck gestures, and logs both as `[touch]`. No `[touch]` lines after dead touches means the theory is wrong.
+- The player check and jam reload now run after every return, not only after a good window. Nothing more is asked of iOS once the app is closing (`__pitLate`).
+- The swipe reacts after 12 points rather than 28 and is re-armed after every return. If the window is missed, the log says why: `Leaving without the small window: swipe armed/not armed, finger seen ...`.
+- Black-picture players: no more video search. The map asks him to pick the lap when the number changes ("Pick the lap").
+- "Not synced" no longer runs down the side one letter at a time. One small window button (bottom bar), which uses the new method. The old one there used the old method.
+
+**Next**
+
+- Get his log after a few swipes. If swipes still go missing with "no finger seen", iOS isn't deferring the edge swipe. Then rely on the button.
+- Opening takes about 1 s with the map. Could be quicker.
+- Dynamic Island updates only a few times while he's out.
+
+**Decided, don't revisit without him**
+
+- He has asked three times to pipe the stream straight into a native player like Jellyjam. Declined for the unofficial rebroadcast sites. Fine for a source he may play that way.
 
 Personal F1 iPhone app for Raphael. Native SwiftUI, iOS 17+, built with the iOS 27 SDK (Xcode 27.2) so it runs full screen on the iPhone Duo.
 

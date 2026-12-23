@@ -22,7 +22,7 @@ enum LeaveScript {
     static let open = watch + """
     if(!v) return 'no video';
     if(R.open) return 'video only';
-    R.log=[]; R.from=performance.now(); R.shutAt=0;
+    R.log=[]; R.from=performance.now(); R.shutAt=0; window.__pitLate=false;
     // The hidden search for the race start has its own video. Stop it.
     try { window.__pitPeekEnd&&window.__pitPeekEnd(); } catch {}
     let why='';
@@ -31,6 +31,7 @@ enum LeaveScript {
       if(why==='on') return 'map and video';
       why=', map: '+why;
     }
+    if(window.__pitLate) return 'app closed first'+why;
     if(v.webkitPresentationMode==='picture-in-picture') return 'jammed'+why;
     if(!v.webkitSupportsPresentationMode?.('picture-in-picture')) return 'not supported'+why;
     try { v.webkitSetPresentationMode('picture-in-picture'); } catch(e) { return 'error '+e.name+why; }

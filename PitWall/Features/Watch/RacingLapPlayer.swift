@@ -44,7 +44,8 @@ struct RacingLapPlayer: View {
     @State private var savedAt = 0.0
     @Environment(\.openURL) private var openURL
 
-    private var swipes: Bool { autoPip && clock.canFloat }
+    private var swipes: Bool { autoPip && clock.canFloat && armed }
+    @State private var armed = true
 
     private var directReplay: URL? {
         guard players.indices.contains(backup), RacingLap.japanMP4.contains(players[backup].absoluteString) else { return nil }
@@ -96,8 +97,6 @@ struct RacingLapPlayer: View {
             Button { showMap.toggle() } label: {
                 Image(systemName: showMap ? "map.fill" : "map").frame(width: 38, height: 44)
             }.accessibilityLabel(showMap ? "Hide map" : "Map")
-            Button { if clock.native == nil { clock.float(from: "button") } else { clock.send("pip") } } label: { Image(systemName: "pip.enter").frame(width: 38, height: 44) }
-                .accessibilityLabel("Float over other apps")
             AirPlayButton().frame(width: 38, height: 44)
             Button {
                 chrome = true
@@ -289,8 +288,13 @@ struct RacingLapPlayer: View {
         // iOS won't open its small window once the app is closing, so take the swipe first, open it, then leave.
         .defersSystemGestures(on: swipes ? .bottom : [])
         .background(SwipeAway(enabled: swipes) { clock.float(from: "swipe") })
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in clock.willLeave() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in clock.returnToApp() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in clock.willLeave(armed: swipes) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            clock.returnToApp()
+            // Off and on again, or iOS can keep the next swipe for itself.
+            armed = false
+            Task { @MainActor in try? await Task.sleep(for: .milliseconds(300)); armed = true }
+        }
         .onAppear {
             PlayerHub.shared.clock = clock
             if forceMap { showMap = true }

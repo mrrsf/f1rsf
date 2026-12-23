@@ -11,6 +11,7 @@ import SwiftUI
     private(set) var item: Item?
     var mini = false
     @ObservationIgnored weak var clock: VideoClock?
+    @ObservationIgnored weak var window: UIWindow?
 
     var isFull: Bool { item != nil && !mini }
 
