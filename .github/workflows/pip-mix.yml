@@ -31,8 +31,9 @@ jobs:
           codesign -s - --force "$APP"
           xcrun simctl bootstatus "$ID" -b >/dev/null
           xcrun simctl install "$ID" "$APP"
-          for MODE in plain mix; do
-            (sleep 14; xcrun simctl launch "$ID" com.apple.Preferences) &
-            perl -e 'alarm 90; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck $MODE 2>&1 | cut -c1-400 || true
+          xcrun simctl launch "$ID" com.apple.Preferences || true; sleep 5
+          for MODE in replay muted session; do
+            (sleep 13; xcrun simctl launch "$ID" com.apple.Preferences) &
+            perl -e 'alarm 100; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck $MODE 2>&1 | cut -c1-400 || true
             xcrun simctl terminate "$ID" com.apple.Preferences || true
           done

@@ -16,7 +16,7 @@ final class Launch: UIResponder, UIApplicationDelegate {}
         web = WKWebView(frame: CGRect(x: 0, y: 0, width: 700, height: 700), configuration: config)
         let root = UIViewController(); root.view = web
         window = UIWindow(windowScene: scene); window?.rootViewController = root; window?.makeKeyAndVisible()
-        let mix = ProcessInfo.processInfo.arguments.contains("mix")
+        let mode = ProcessInfo.processInfo.arguments.last ?? "", mix = mode != "plain"
         web.loadHTMLString("""
         <video id=v playsinline style="width:600px;height:340px"></video><video id=m playsinline muted style="width:600px;height:340px"></video><script>
         const bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
@@ -33,9 +33,13 @@ final class Launch: UIResponder, UIApplicationDelegate {}
         setInterval(()=>{ try { g.drawImage(v,0,0,640,360); g.fillStyle='red'; g.beginPath(); g.arc(500+40*Math.cos(Date.now()/500),90+40*Math.sin(Date.now()/500),8,0,7); g.fill(); draws++; } catch(e){ last=String(e); } },40);
         m.srcObject=c.captureStream(25); m.play().catch(e=>last=String(e));
         // Try to keep the source going if iOS pauses it.
-        v.addEventListener('pause',()=>{ if(document.hidden){ resumed++; v.play().catch(()=>{}); } });
+        const mode='\(mode)'; let left=false;
+        if(mode==='session' && navigator.audioSession) navigator.audioSession.type='playback';
+        if(mode==='muted') v.muted=true;
+        const again=()=>{ if(left && v.paused){ resumed++; v.play().catch(e=>last='play '+e.name); } };
+        v.addEventListener('pause',()=>setTimeout(again,50)); setInterval(again,500);
         const count=()=>{ frames++; m.requestVideoFrameCallback(count); }; m.requestVideoFrameCallback&&m.requestVideoFrameCallback(count);
-        window.start=mix=>{ const x=mix?m:v; if(!x.webkitSupportsPresentationMode||!x.webkitSupportsPresentationMode('picture-in-picture')) return 'unsupported'; x.webkitSetPresentationMode('picture-in-picture'); return 'asked'; };
+        window.start=mix=>{ left=true; const x=mix?m:v; if(!x.webkitSupportsPresentationMode||!x.webkitSupportsPresentationMode('picture-in-picture')) return 'unsupported'; x.webkitSetPresentationMode('picture-in-picture'); return 'asked'; };
         window.look=()=>JSON.stringify({hidden:document.hidden,video:+v.currentTime.toFixed(1),paused:v.paused,resumed,draws,frames,vm:v.webkitPresentationMode,mm:m.webkitPresentationMode,last});
         </script>
         """, baseURL: URL(string: "https://example.com/"))
@@ -43,8 +47,8 @@ final class Launch: UIResponder, UIApplicationDelegate {}
             try? await Task.sleep(for: .seconds(6))
             await say("before")
             let r = try? await web.callAsyncJavaScript("return window.start(mix)", arguments: ["mix": mix], contentWorld: .page)
-            print("CHECK \(mix ? "mix" : "plain") start \(r ?? "nil")")
-            for i in 0..<22 { try? await Task.sleep(for: .seconds(1)); await say("\(i) state \(UIApplication.shared.applicationState.rawValue)") }
+            print("CHECK \(mode) start \(r ?? "nil")")
+            for i in 0..<34 { try? await Task.sleep(for: .seconds(1)); await say("\(i) state \(UIApplication.shared.applicationState.rawValue)") }
             print("CHECK DONE"); exit(0)
         }
     }
