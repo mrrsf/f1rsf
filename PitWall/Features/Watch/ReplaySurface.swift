@@ -16,6 +16,7 @@ struct ReplaySurface: UIViewRepresentable {
         view.video.player = player
         if AVPictureInPictureController.isPictureInPictureSupported() {
             clock.pip = AVPictureInPictureController(playerLayer: view.video)
+            clock.pip?.canStartPictureInPictureAutomaticallyFromInline = UserDefaults.standard.object(forKey: "pitwall.player.autoPip") as? Bool != false
         }
         return view
     }

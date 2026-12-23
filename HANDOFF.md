@@ -105,6 +105,14 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - Speech requests overlap by 1.5 s so names aren't lost when one is renewed.
 - Double tap the video's sides for 10 s, resume where he left off per recording and feed, "Skip to start", and a lap menu that jumps the video.
 
+### Small window, speeds, braking (23 Dec 2026)
+
+- His 1.0.35 log confirmed peeking works on the phone: Brazil lined up in 8 s, 10 looks.
+- `PlayerHub`/`PlayerHost`: the player sits above the tabs instead of in a full-screen cover. The arrow (or swiping the header down) shrinks it with the floating map in place; X closes it. The same view is kept, so playback isn't interrupted.
+- Leaving the app: `leaveApp()` asks the page for system picture in picture when the scene goes inactive, `returnToApp()` undoes it. iOS shows only the video there, so no map. Not yet confirmed on his phone. Native replays use AVKit's automatic start. Needs the `audio` background mode.
+- Speeds 1, 1.5, 2 with sound; 4 and 6 muted at the lowest quality. Hold the video for 2x. The map follows `clock.rate`.
+- OpenF1 brake is only 0 or 100, so the readout shows slowing force in g worked out from speed. Live timing still shows on/off.
+
 ## Battery and heat (22 Dec 2026)
 
 - `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.

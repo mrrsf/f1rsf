@@ -252,12 +252,20 @@ final class ReplayEngine {
                 let c = series.values[i]
                 shown[d] = CarTelemetry(speed: c.speed ?? -1, rpm: c.rpm ?? 0,
                                         gear: c.n_gear ?? -1, throttle: c.throttle ?? -1, brake: c.brake ?? -1,
-                                        drsOpen: (c.drs ?? 0) >= 10)
+                                        brakeForce: Self.brakeForce(series, i), drsOpen: (c.drs ?? 0) >= 10)
             }
             loadTelemetry(driver, minute: minute, key: key)
         }
         state.telemetry = shown
         state.hasTelemetry = !shown.isEmpty
+    }
+
+    /// From how quickly the speed falls between the samples either side, about half a second.
+    static func brakeForce(_ series: TimeSeries<OpenF1.CarData>, _ i: Int) -> Double? {
+        guard (series.values[i].brake ?? 0) > 0 else { return nil }
+        let a = max(0, i - 1), b = min(series.values.count - 1, i + 1), gap = series.times[b] - series.times[a]
+        guard gap > 0.1, gap < 1.5, let before = series.values[a].speed, let after = series.values[b].speed else { return nil }
+        return min(7, max(0, (before - after) / 3.6 / gap / 9.81))
     }
 
     private func loadTelemetry(_ driver: Int, minute: Int, key: String) {

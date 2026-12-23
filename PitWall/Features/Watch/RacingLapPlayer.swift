@@ -11,11 +11,17 @@ struct RacingLapPlayer: View {
     @State private var chrome = true
     @State private var fill = false
     let forceMap: Bool
-    init(row: RacingLap.Session, showMap: Bool = false) {
+    /// Shrunk to the small window: just the video and the floating map.
+    let mini: Bool
+    @AppStorage("pitwall.player.autoPip") private var autoPip = true
+    @Environment(\.scenePhase) private var phase
+    @GestureState private var holding = false
+    @State private var rateBeforeHold = 1.0
+    init(row: RacingLap.Session, showMap: Bool = false, mini: Bool = false) {
         self.row = row
+        self.mini = mini
         forceMap = showMap
     }
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var clock = VideoClock()
     @State private var selection: Int?
     @State private var backup = 0
@@ -59,15 +65,21 @@ struct RacingLapPlayer: View {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: portrait ? .portrait : .landscapeRight)) { _ in }
     }
 
+    private func shrink() {
+        if immersive { immersive = false; rotate(true) }
+        dragDown = 0
+        PlayerHub.shared.shrink()
+    }
+
     private func close() {
         if immersive { rotate(true) }
-        dismiss()
+        PlayerHub.shared.close()
     }
 
     private var header: some View {
         HStack(spacing: 4) {
-            Button { close() } label: { Image(systemName: "chevron.down").frame(width: 38, height: 44) }
-                .accessibilityLabel("Done")
+            Button { shrink() } label: { Image(systemName: "chevron.down").frame(width: 38, height: 44) }
+                .accessibilityLabel("Shrink to a small window")
             VStack(spacing: 2) {
                 Capsule().fill(.white.opacity(0.35)).frame(width: 32, height: 4)
                 Text(row.weekend.replacingOccurrences(of: " Grand Prix", with: ""))
@@ -106,6 +118,7 @@ struct RacingLapPlayer: View {
                     }
                     Button("Browser options") { useBrowser() }
                 }
+                Toggle("Small window when I leave the app", isOn: $autoPip)
                 if !row.isLive { Button("Start from the beginning") { clock.send("seek", 0) } }
                 Button("Reload video") {
                     if directReplay != nil {
@@ -117,12 +130,13 @@ struct RacingLapPlayer: View {
                 }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 38, height: 44) }
                 .accessibilityLabel("Feed")
+            Button { close() } label: { Image(systemName: "xmark").frame(width: 34, height: 44) }.accessibilityLabel("Close video")
         }
         .font(.title3).padding(.horizontal, 6).contentShape(Rectangle())
         .simultaneousGesture(DragGesture(minimumDistance: 15)
             .onChanged { dragDown = max(0, $0.translation.height) }
             .onEnded { v in
-                if v.translation.height > 115 { close() }
+                if v.translation.height > 115 { shrink() }
                 else { withAnimation(.snappy) { dragDown = 0 } }
             })
     }
@@ -135,6 +149,10 @@ struct RacingLapPlayer: View {
             let width = min(w, h * 16 / 9)
             return (CGRect(x: (w - width) / 2, y: (h - width * 9 / 16) / 2, width: width, height: width * 9 / 16),
                     RacePlacement(map: CGRect(origin: .zero, size: size)), false)
+        }
+        if mini {
+            let video = CGRect(origin: .zero, size: size)
+            return (video, RacePlacement(map: video, strip: CGRect(x: 0, y: h, width: w, height: 0)), false)
         }
         if w <= h {
             let top = min(full, h * 0.6)
@@ -155,7 +173,7 @@ struct RacingLapPlayer: View {
         GeometryReader { geo in
             let side = geo.size.width > geo.size.height
             let insets = geo.safeAreaInsets
-            let controls = chrome || !clock.tick.running || !clock.ready
+            let controls = !mini && (chrome || !clock.tick.running || !clock.ready)
             let plan = arrange(geo.size, controls: controls)
             let box = immersive ? CGRect(origin: .zero, size: geo.size) : plan.video
             // In full screen the video can reach the glass. Keep buttons in the safe area on either display.
@@ -177,6 +195,15 @@ struct RacingLapPlayer: View {
                             Color.clear.contentShape(Rectangle())
                                 .gesture(SpatialTapGesture(count: 2).onEnded { skip($0.location.x < box.width / 2 ? -10 : 10) }
                                     .exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { chrome.toggle() } }))
+                                .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).sequenced(before: DragGesture(minimumDistance: 0))
+                                    .updating($holding) { value, state, _ in if case .second(true, _) = value { state = true } })
+                        }
+                    }
+                    .overlay(alignment: .top) {
+                        if !mini && (holding || clock.rate != 1) {
+                            Label(VideoClock.label(clock.rate) + (clock.rate > 2 ? " · no sound" : ""), systemImage: "forward.fill")
+                                .font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(.black.opacity(0.55), in: Capsule()).padding(.top, controls ? 54 : 10).allowsHitTesting(false)
                         }
                     }
                     .overlay(alignment: (skipped ?? 0) < 0 ? .leading : .trailing) {
@@ -220,8 +247,8 @@ struct RacingLapPlayer: View {
                 .offset(x: box.minX, y: box.minY)
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            .statusBarHidden(side)
-            .persistentSystemOverlays(side ? .hidden : .automatic)
+            .statusBarHidden(side && !mini)
+            .persistentSystemOverlays(side && !mini ? .hidden : .automatic)
         }
         .task(id: "\(immersive)-\(chrome)-\(clock.tick.running)-\(clock.qualityOpen)-\(clock.scrubbing)") {
             guard chrome, clock.tick.running, !clock.qualityOpen, !clock.scrubbing else { return }
@@ -238,7 +265,16 @@ struct RacingLapPlayer: View {
             }
         }
         .onDisappear { if clock.native != nil { clock.reset() } }
+        .onChange(of: holding) { _, down in
+            guard !row.isLive else { return }
+            if down { rateBeforeHold = clock.rate; clock.setRate(2) } else { clock.setRate(rateBeforeHold) }
+        }
+        .onChange(of: phase) { _, now in
+            if now == .inactive && autoPip { clock.leaveApp() }
+            if now == .active { clock.returnToApp() }
+        }
         .onAppear {
+            PlayerHub.shared.clock = clock
             if forceMap { showMap = true }
             restoreAt = savedPosition
             if directReplay != nil { resumeTime = savedPosition }

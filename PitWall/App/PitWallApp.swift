@@ -42,11 +42,13 @@ enum RootTab: Hashable { case home, live, watch, standings, more }
 struct RootView: View {
     @Environment(AppSettings.self) private var settings
     @State private var tab: RootTab = .home
+    @State private var hub = PlayerHub.shared
 
     var body: some View {
         if !settings.onboarded {
             OnboardingView()
         } else {
+            ZStack {
             TabView(selection: $tab) {
                 HomeView(tab: $tab)
                     .tabItem { Label("Home", systemImage: "house.fill") }.tag(RootTab.home)
@@ -58,6 +60,11 @@ struct RootView: View {
                     .tabItem { Label("Standings", systemImage: "trophy.fill") }.tag(RootTab.standings)
                 MoreView()
                     .tabItem { Label("More", systemImage: "ellipsis.circle.fill") }.tag(RootTab.more)
+            }
+            .allowsHitTesting(!hub.isFull).accessibilityHidden(hub.isFull)
+            if let item = hub.item {
+                PlayerHost(item: item).transition(.move(edge: .bottom).combined(with: .opacity)).zIndex(1)
+            }
             }
         }
     }

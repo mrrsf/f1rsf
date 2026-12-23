@@ -127,6 +127,8 @@ struct CarTelemetry: Hashable {
     var gear: Int = 0
     var throttle: Double = 0
     var brake: Double = 0
+    /// Slowing force in g while braking. F1 only publishes the pedal as on or off.
+    var brakeForce: Double?
     var drsOpen = false
 }
 

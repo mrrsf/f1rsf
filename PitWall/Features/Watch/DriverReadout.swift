@@ -24,7 +24,14 @@ struct DriverReadout: View {
                 }
                 VStack(spacing: 4) {
                     gauge("Throttle", value: t.throttle, binary: false)
-                    gauge("Brake", value: t.brake, binary: true)
+                    if t.brake > 0, let force = t.brakeForce {
+                        HStack(spacing: 4) {
+                            Text("Brake").frame(width: 47, alignment: .leading)
+                            ProgressView(value: min(1, force / 5)).tint(Theme.accent)
+                            Text(String(format: "%.1fg", force)).frame(width: 36, alignment: .trailing)
+                        }.font(.caption2.bold()).accessibilityElement(children: .ignore)
+                            .accessibilityLabel(String(format: "Braking at %.1f g", force))
+                    } else { gauge("Brake", value: t.brake, binary: true) }
                 }
             } else {
                 Text("Waiting for car data").font(.caption).foregroundStyle(.secondary)

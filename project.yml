@@ -21,7 +21,7 @@ targets:
           UIColorName: AccentColor
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        UIBackgroundModes: [fetch]
+        UIBackgroundModes: [fetch, audio]
         NSMicrophoneUsageDescription: Only used if you turn on the microphone for commentary. Pit Wall listens for driver names to highlight them on the map. Audio stays on your phone and is never saved.
         NSSpeechRecognitionUsageDescription: Pit Wall recognises driver names in the commentary on your phone. Nothing is sent or saved.
         BGTaskSchedulerPermittedIdentifiers: [com.rsf.pitwall.refresh]

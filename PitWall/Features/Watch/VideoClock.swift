@@ -22,6 +22,36 @@ import AVKit
     var pip: AVPictureInPictureController?
     var output: AVPlayerItemVideoOutput?
     @Published var tick = Tick()
+    /// Playback speed. Above 2x the sound is off and the picture drops to the lightest quality.
+    @Published private(set) var rate = 1.0
+    private var leftForPip = false
+    static let speeds = [1, 1.5, 2, 4, 6]
+    static func label(_ rate: Double) -> String { (rate == rate.rounded() ? String(Int(rate)) : String(rate)) + "×" }
+
+    func setRate(_ value: Double) {
+        guard value != rate else { return }
+        if let player = native {
+            player.currentItem?.audioTimePitchAlgorithm = .timeDomain
+            if value > 2 && rate <= 2 { wasMuted = player.isMuted; player.isMuted = true }
+            if value <= 2 && rate > 2 { player.isMuted = wasMuted }
+            player.defaultRate = Float(value)
+            if player.rate != 0 { player.rate = Float(value) }
+        } else { send("rate", value) }
+        rate = value
+    }
+    private var wasMuted = false
+
+    /// Leaving the app: carry on in the system's small window. Coming back puts the video where it was.
+    func leaveApp() {
+        guard native == nil, ready, tick.running else { return }
+        leftForPip = true
+        send("pipOn")
+    }
+    func returnToApp() {
+        guard leftForPip else { return }
+        leftForPip = false
+        send("pipOff")
+    }
     @Published var ready = false
     @Published var scrubbing = false
     @Published var qualityOpen = false
@@ -117,6 +147,8 @@ import AVKit
         audioLost = true
     }
     func reset() {
+        rate = 1
+        leftForPip = false
         audioBlocked = false
         audioLost = false
         audioQuiet = false
@@ -243,6 +275,23 @@ import AVKit
           if(j?.seek) j.seek(t); else v.currentTime=t;
         } else if(verb==='mute') {
           if(j?.setMute) j.setMute(!v.muted); else v.muted=!v.muted;
+        } else if(verb==='rate' && t>0) {
+          const fast=t>2, was=window.__pitFast;
+          window.__pitRate=t;
+          v.playbackRate=t;
+          if(fast && !was) {
+            window.__pitFast={muted:v.muted,quality:-1};
+            v.muted=true;
+            try { if(j?.getQualityLevels) { window.__pitFast.quality=j.getCurrentQuality(); j.setCurrentQuality(j.getQualityLevels().length-1); } } catch {}
+          } else if(!fast && was) {
+            v.muted=was.muted;
+            try { if(was.quality>=0) j.setCurrentQuality(was.quality); } catch {}
+            window.__pitFast=null;
+          }
+        } else if(verb==='pipOn') {
+          if(v.webkitSupportsPresentationMode?.('picture-in-picture')) v.webkitSetPresentationMode('picture-in-picture');
+        } else if(verb==='pipOff') {
+          if(v.webkitPresentationMode==='picture-in-picture') v.webkitSetPresentationMode('inline');
         } else if(verb==='pip') {
           if(v.webkitSupportsPresentationMode?.('picture-in-picture')) v.webkitSetPresentationMode('picture-in-picture');
           else v.requestPictureInPicture?.().catch(()=>{});
@@ -281,6 +330,7 @@ import AVKit
           v.setAttribute('playsinline','');
           for(const [key,value] of Object.entries({position:'fixed',inset:'0',width:'100vw',height:'100vh','max-width':'none','max-height':'none','object-fit':'contain',transform:'none'})) v.style.setProperty(key,value,'important');
         }
+        if(window.__pitRate && v.playbackRate!==window.__pitRate) v.playbackRate=window.__pitRate;
         const msg=[v.currentTime||0,Number.isFinite(v.duration)?v.duration:0,
                    !v.paused&&!v.ended&&!v.seeking&&v.readyState>=3,
                    v.seeking||(!v.paused&&v.readyState<3),v.muted,!!v.error||!!document.querySelector('.jw-state-error')];
@@ -336,6 +386,16 @@ struct TransportBar: View {
                         .disabled(tick.duration == 0)
                 }
                 Spacer()
+                if !live {
+                    Menu {
+                        ForEach(VideoClock.speeds.reversed(), id: \.self) { speed in
+                            Button((clock.rate == speed ? "✓ " : "") + VideoClock.label(speed) + (speed > 2 ? " · no sound" : "")) { clock.setRate(speed) }
+                        }
+                    } label: {
+                        Text(VideoClock.label(clock.rate)).font(.subheadline.bold().monospacedDigit()).frame(width: 40, height: 44)
+                            .foregroundStyle(clock.rate == 1 ? .white : Theme.accent)
+                    }.accessibilityLabel("Playback speed")
+                }
                 Button { clock.quality() } label: {
                     Image(systemName: "gearshape").frame(width: 36, height: 44)
                 }

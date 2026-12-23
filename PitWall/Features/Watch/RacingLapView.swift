@@ -6,7 +6,6 @@ struct WatchView: View {
     @State private var archive: [RacingLap.Session]? = FreeArchive.rows
     @State private var liveError = false
     @State private var archiveError = false
-    @State private var playing: RacingLap.Session?
     @State private var refresh = 0
     @State private var query = ""
     @State private var racesOnly = true
@@ -62,7 +61,6 @@ struct WatchView: View {
         }
         .task(id: "\(phase == .active)-\(refresh)") { await poll(true) }
         .task(id: "\(phase == .active)-\(refresh)") { await poll(false) }
-        .fullScreenCover(item: $playing) { RacingLapPlayer(row: $0, showMap: $0.isLive) }
     }
 
     private func retry(_ message: String) -> some View {
@@ -70,7 +68,7 @@ struct WatchView: View {
     }
 
     private func play(_ row: RacingLap.Session) -> some View {
-        Button { playing = row } label: {
+        Button { PlayerHub.shared.open(row, showMap: row.isLive) } label: {
             Card {
                 HStack(spacing: 12) {
                     Image(systemName: "play.circle.fill").font(.largeTitle).foregroundStyle(Theme.accent)

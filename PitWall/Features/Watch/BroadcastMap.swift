@@ -51,10 +51,10 @@ struct BroadcastMap: View {
                 } options: {
                     Button("Beside the video") { withAnimation(.snappy) { floating = false } }
                 }
-                stripContent
+                if strip.height > 0 { stripContent
                     .frame(width: strip.width, height: strip.height, alignment: .top)
                     .background(Theme.background)
-                    .offset(x: strip.minX, y: strip.minY)
+                    .offset(x: strip.minX, y: strip.minY) }
             } else {
                 panel
                     .frame(width: place.map.width, height: place.map.height)
@@ -118,7 +118,8 @@ struct BroadcastMap: View {
                                  start: engine.startTime, end: engine.endTime)
         let moving = tick.running && target > engine.startTime && target < engine.endTime
         if !moving && engine.isPlaying { engine.pause() }
-        if force || abs(target.timeIntervalSince(engine.currentTime)) > (moving ? 0.8 : 0.1) {
+        if engine.speed != clock.rate { engine.speed = clock.rate }
+        if force || abs(target.timeIntervalSince(engine.currentTime)) > (moving ? 0.8 * max(1, clock.rate) : 0.1) {
             engine.seek(to: target)
         }
         if moving && !engine.isPlaying { engine.play() }
@@ -470,7 +471,11 @@ struct SessionVideoButton: View {
             else { Label("Watch", systemImage: "play.tv.fill").font(.caption.bold()) }
         }
         .disabled(loading)
-        .fullScreenCover(item: $playing) { RacingLapPlayer(row: $0, showMap: true) }
+        .onChange(of: playing?.id) { _, id in
+            guard id != nil, let row = playing else { return }
+            playing = nil
+            PlayerHub.shared.open(row, showMap: true)
+        }
         .alert("Watch", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK") { message = nil }
         } message: { Text(message ?? "") }
