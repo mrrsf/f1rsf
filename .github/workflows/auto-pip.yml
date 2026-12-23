@@ -15,6 +15,9 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "27.2"
+      - name: Read a timing tower
+        continue-on-error: true
+        run: swiftc -O -swift-version 5 Tests/AutoPip/read/*.swift -o /tmp/read && /tmp/read
       - name: Leave the app and watch the window
         run: |
           set -eo pipefail
