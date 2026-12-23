@@ -22,6 +22,9 @@ final class AppSettings {
     var notifyResults: Bool { didSet { d.set(notifyResults, forKey: "notifyResults") } }
     var spoilerFree: Bool { didSet { d.set(spoilerFree, forKey: "spoilerFree") } }
     var fahrenheit: Bool { didSet { d.set(fahrenheit, forKey: "fahrenheit") } }
+    var mph: Bool { didSet { d.set(mph, forKey: "mph"); unitsChosen = true } }
+    /// Asked once, in setup or the next time the app opens.
+    private(set) var unitsChosen: Bool
     var showEstimatedMap: Bool { didSet { d.set(showEstimatedMap, forKey: "showEstimatedMap") } }
     var f1tvToken: String? { didSet { Keychain.set(f1tvToken, for: "f1tv-subscription-token") } }
 
@@ -39,6 +42,8 @@ final class AppSettings {
         notifyResults = d.object(forKey: "notifyResults") as? Bool ?? true
         spoilerFree = d.bool(forKey: "spoilerFree")
         fahrenheit = d.bool(forKey: "fahrenheit")
+        unitsChosen = d.object(forKey: "mph") != nil
+        mph = d.object(forKey: "mph") as? Bool ?? ["GB", "US"].contains(Locale.current.region?.identifier ?? "")
         showEstimatedMap = d.object(forKey: "showEstimatedMap") as? Bool ?? true
         f1tvToken = Keychain.get("f1tv-subscription-token")
     }
@@ -49,6 +54,10 @@ final class AppSettings {
         guard let c else { return "–" }
         return fahrenheit ? String(format: "%.0f°F", c * 9 / 5 + 32) : String(format: "%.0f°C", c)
     }
+
+    var speedUnit: String { mph ? "mph" : "km/h" }
+    /// All the F1 data is in km/h.
+    func speed(_ kmh: Double) -> Double { mph ? kmh * 0.621371 : kmh }
 
     func isFavorite(code: String?) -> Bool {
         guard let code, let f = favoriteDriverCode else { return false }

@@ -162,7 +162,7 @@ struct RacingLapPlayer: View {
         let tall = min(full, h - 88), canFloat = tall >= full * 0.9
         if canFloat && floating {
             let width = tall * 16 / 9, video = CGRect(x: (w - width) / 2, y: 0, width: width, height: tall)
-            return (video, RacePlacement(map: video, strip: CGRect(x: 0, y: tall, width: w, height: h - tall), controls: controls), true)
+            return (video, RacePlacement(map: video, strip: CGRect(x: 0, y: tall, width: w, height: h - tall), controls: controls, movable: !immersive), true)
         }
         let width = min(w * 0.66, h * 16 / 9, w - 210), height = width * 9 / 16
         return (CGRect(x: 0, y: (h - height) / 2, width: width, height: height),

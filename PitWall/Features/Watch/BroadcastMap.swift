@@ -6,6 +6,8 @@ struct RacePlacement: Equatable {
     var map: CGRect
     var strip: CGRect?
     var controls = false
+    /// Whether the floating map may be dragged and pinched.
+    var movable = false
 }
 
 struct BroadcastMap: View {
@@ -46,7 +48,7 @@ struct BroadcastMap: View {
         ZStack(alignment: .topLeading) {
             Color.clear.allowsHitTesting(false)
             if let strip = place.strip {
-                FloatingPanel(area: place.map, controls: place.controls, dragAnywhere: !showTower) {
+                FloatingPanel(area: place.map, controls: place.controls, movable: place.movable, dragAnywhere: !showTower) {
                     if let state = shown { chart(state, floating: true) } else { waiting }
                 } options: {
                     Button("Beside the video") { withAnimation(.snappy) { floating = false } }

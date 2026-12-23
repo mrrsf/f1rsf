@@ -157,7 +157,7 @@ struct DriverPanel: View {
                     stat("Best lap", r.bestLap)
                     stat("Laps", "\(r.laps)")
                     stat("Pit stops", "\(r.pitStops)")
-                    stat("Speed trap", r.speedTrap.isEmpty ? "–" : "\(r.speedTrap) km/h")
+                    stat("Speed trap", r.speedTrap.isEmpty ? "–" : (Double(r.speedTrap).map { "\(Int(AppSettings.shared.speed($0).rounded())) \(AppSettings.shared.speedUnit)" } ?? r.speedTrap))
                     stat("Grid", r.gridPosition.map { "P\($0)" } ?? "–")
                 }
                 if !r.stints.isEmpty {
@@ -212,8 +212,8 @@ struct TelemetryGauges: View {
                 Circle().trim(from: 0.15, to: 0.15 + 0.7 * min(1, t.speed / 360)).stroke(color, style: StrokeStyle(lineWidth: 8, lineCap: .round))
                     .rotationEffect(.degrees(90))
                 VStack(spacing: 0) {
-                    Text("\(Int(t.speed))").font(.system(size: 26, weight: .heavy, design: .rounded)).monospacedDigit()
-                    Text("KM/H").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.secondaryText)
+                    Text("\(Int(AppSettings.shared.speed(t.speed).rounded()))").font(.system(size: 26, weight: .heavy, design: .rounded)).monospacedDigit()
+                    Text(AppSettings.shared.speedUnit.uppercased()).font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.secondaryText)
                     Text(t.gear == 0 ? "N" : "\(t.gear)").font(.system(size: 14, weight: .heavy)).foregroundStyle(color)
                 }
             }

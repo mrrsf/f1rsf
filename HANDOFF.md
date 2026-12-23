@@ -113,6 +113,13 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - Speeds 1, 1.5, 2 with sound; 4 and 6 muted at the lowest quality. Hold the video for 2x. The map follows `clock.rate`.
 - OpenF1 brake is only 0 or 100, so the readout shows slowing force in g worked out from speed. Live timing still shows on/off.
 
+### Floating windows and units (23 Dec 2026)
+
+- `MoveAndPinch` puts UIKit pan and pinch recognisers on the window so both work together; SwiftUI cancelled its drag when a second finger landed, which made the window jump. `FloatMath` (tested) keeps the point under the fingers fixed. Both the mini player and the map now stay where they're put; a flick sends them to a corner, and the map can be thrown off the side.
+- He asked for video and map combined in system picture in picture. Not built: iOS shows a single video there, WebKit stops page drawing and inline video in the background, and doing it natively would mean taking the raw stream out of an unofficial site's player.
+- `leaveApp()` logs the result as `[video] Leaving the app`.
+- `AppSettings.mph`: asked in setup, or once by an alert for existing installs; in Settings too. Data stays in km/h internally.
+
 ## Battery and heat (22 Dec 2026)
 
 - `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.

@@ -70,6 +70,7 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Spoiler-free mode", isOn: $s.spoilerFree)
+                Picker("Speed", selection: $s.mph) { Text("mph").tag(true); Text("km/h").tag(false) }
                 Toggle("Temperatures in °F", isOn: $s.fahrenheit)
             } header: { Text("Display") } footer: { Text("Spoiler-free blurs results and standings until you tap them.") }
 

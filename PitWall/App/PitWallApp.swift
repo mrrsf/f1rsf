@@ -66,6 +66,10 @@ struct RootView: View {
                 PlayerHost(item: item).transition(.move(edge: .bottom).combined(with: .opacity)).zIndex(1)
             }
             }
+            .alert("Show speeds in mph or km/h?", isPresented: .constant(!settings.unitsChosen)) {
+                Button("mph") { settings.mph = true }
+                Button("km/h") { settings.mph = false }
+            } message: { Text("You can change this in Settings.") }
         }
     }
 }

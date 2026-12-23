@@ -12,9 +12,10 @@ struct OnboardingView: View {
             TabView(selection: $page) {
                 welcome.tag(0)
                 country.tag(1)
-                team.tag(2)
-                driver.tag(3)
-                alerts.tag(4)
+                units.tag(2)
+                team.tag(3)
+                driver.tag(4)
+                alerts.tag(5)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .animation(.snappy, value: page)
@@ -23,11 +24,11 @@ struct OnboardingView: View {
                 if page > 0 { Button("Back") { page -= 1 }.foregroundStyle(Theme.secondaryText) }
                 Spacer()
                 HStack(spacing: 6) {
-                    ForEach(0..<5) { i in Capsule().fill(i == page ? Theme.accent : .white.opacity(0.2)).frame(width: i == page ? 18 : 6, height: 6) }
+                    ForEach(0..<6) { i in Capsule().fill(i == page ? Theme.accent : .white.opacity(0.2)).frame(width: i == page ? 18 : 6, height: 6) }
                 }
                 Spacer()
-                Button(page == 4 ? "Done" : (page == 2 && settings.favoriteTeamId == nil) || (page == 3 && settings.favoriteDriverId == nil) ? "Skip" : "Next") {
-                    if page == 4 { finish() } else { page += 1 }
+                Button(page == 5 ? "Done" : (page == 3 && settings.favoriteTeamId == nil) || (page == 4 && settings.favoriteDriverId == nil) ? "Skip" : "Next") {
+                    if page == 5 { finish() } else { page += 1 }
                 }
                 .font(.headline).foregroundStyle(Theme.accent)
             }
@@ -71,6 +72,25 @@ struct OnboardingView: View {
                 .tint(.primary)
             }
             .scrollContentBackground(.hidden)
+        }
+    }
+
+    private var units: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            title("Speed in mph or km/h?", "For car speeds everywhere in the app. You can change it in Settings.")
+            HStack(spacing: 12) {
+                ForEach([true, false], id: \.self) { mph in
+                    Button { settings.mph = mph } label: {
+                        VStack(spacing: 6) {
+                            Text(mph ? "205" : "330").font(.system(size: 40, weight: .heavy, design: .rounded))
+                            Text(mph ? "mph" : "km/h").font(.headline)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 26)
+                        .background(settings.mph == mph ? Theme.accent.opacity(0.35) : Theme.card, in: RoundedRectangle(cornerRadius: 16))
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.horizontal).frame(maxWidth: 520)
+            Spacer()
         }
     }
 
@@ -194,6 +214,7 @@ struct OnboardingView: View {
     }
 
     private func finish() {
+        if !settings.unitsChosen { settings.mph = settings.mph }
         settings.onboarded = true
         Task { await Notifications.reschedule(races: season.races, settings: settings) }
     }

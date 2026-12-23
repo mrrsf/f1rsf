@@ -106,3 +106,15 @@ for (text, want) in [("Carlos SAIN2 WILLIAMS", ["55"]), ("Lando N0RRIS MCLAREN",
     precondition(got == want, "\(text) \(got)")
 }
 print("Caption misreading tests passed")
+
+let box = CGRect(x: 100, y: 200, width: 320, height: 180)
+let screen = CGRect(x: 8, y: 4, width: 740, height: 460)
+let bigger = FloatMath.pinch(box, by: 1.5, at: CGPoint(x: 80, y: 90), widths: 170...700, ratio: 9.0 / 16)
+// The point under the fingers must not move: a quarter across and halfway down.
+precondition(abs(bigger.minX + bigger.width / 4 - 180) < 0.01 && abs(bigger.minY + bigger.height / 2 - 290) < 0.01 && bigger.width == 480)
+let most = FloatMath.pinch(box, by: 9, at: CGPoint(x: 160, y: 90), widths: 170...700, ratio: 9.0 / 16)
+precondition(most.width == 700 && abs(most.midX - box.midX) < 0.01)
+precondition(FloatMath.settle(box, velocity: .zero, in: screen) == .here(box))
+precondition(FloatMath.settle(box, velocity: CGPoint(x: 1200, y: -900), in: screen) == .here(CGRect(x: 428, y: 4, width: 320, height: 180)))
+if case .offRight = FloatMath.settle(box.offsetBy(dx: 300, dy: 0), velocity: CGPoint(x: 2500, y: 0), in: screen) {} else { preconditionFailure() }
+print("Floating window tests passed")

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// A selected driver always overrides the short-lived broadcast cue.
 struct DriverReadout: View {
+    @Environment(AppSettings.self) private var settings
     let state: SessionState
     let number: String
     let source: String
@@ -15,8 +16,8 @@ struct DriverReadout: View {
             }
             if let t = state.telemetry[number] {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(t.speed >= 0 ? String(Int(t.speed.rounded())) : "–").font(.title3.bold())
-                    Text("km/h").font(.caption2).foregroundStyle(.secondary)
+                    Text(t.speed >= 0 ? String(Int(settings.speed(t.speed).rounded())) : "–").font(.title3.bold())
+                    Text(settings.speedUnit).font(.caption2).foregroundStyle(.secondary)
                 }
                 VStack(spacing: 3) {
                     Text("GEAR").font(.caption2).foregroundStyle(.secondary)

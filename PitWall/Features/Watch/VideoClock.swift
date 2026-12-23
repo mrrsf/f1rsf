@@ -45,7 +45,15 @@ import AVKit
     func leaveApp() {
         guard native == nil, ready, tick.running else { return }
         leftForPip = true
-        send("pipOn")
+        guard let web, let frame else { return }
+        web.callAsyncJavaScript("""
+            window.__pitTransport('pipOn',0);
+            await new Promise(r=>setTimeout(r,250));
+            const v=[...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth-a.clientWidth)[0];
+            return (v?.webkitPresentationMode||'none')+(v?.paused?' paused':' playing');
+            """, arguments: [:], in: frame, in: .page) { result in
+            AppLog.add("video", "Leaving the app\(PlayerHub.shared.mini ? " from the small window" : ""): \((try? result.get()) as? String ?? "no answer")")
+        }
     }
     func returnToApp() {
         guard leftForPip else { return }

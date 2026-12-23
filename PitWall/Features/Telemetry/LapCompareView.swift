@@ -78,7 +78,7 @@ struct LapCompareView: View {
                             .font(.callout.weight(.semibold))
                     }
                 }
-                Section("Speed (km/h)") { chart({ $0.speed }, height: 220) }
+                Section("Speed (\(AppSettings.shared.speedUnit))") { chart({ AppSettings.shared.speed($0.speed) }, height: 220) }
                 Section("Throttle (%)") { chart({ $0.throttle }, height: 120) }
                 Section("Brake") { chart({ $0.brake }, height: 90) }
                 Section("Gear") { chart({ Double($0.gear) }, height: 110) }

@@ -32,59 +32,69 @@ import SwiftUI
 struct PlayerHost: View {
     let item: PlayerHub.Item
     @State private var hub = PlayerHub.shared
-    @AppStorage("pitwall.mini.right") private var right = true
-    @AppStorage("pitwall.mini.bottom") private var bottom = true
+    @AppStorage("pitwall.mini.x") private var x = 1.0
+    @AppStorage("pitwall.mini.y") private var y = 1.0
     @AppStorage("pitwall.mini.width") private var width = 330.0
-    @GestureState(resetTransaction: Transaction(animation: .snappy)) private var drag = CGSize.zero
-    @GestureState private var pinch: CGFloat = 1
+    @State private var held: CGRect?
 
     /// The player is laid out at this size and scaled down, so the map stays where he left it.
     private static let canvas = CGSize(width: 640, height: 360)
+    private static let ratio: CGFloat = 9 / 16
+
+    /// Clear of the screen edges and the tab bar.
+    private func bounds(_ screen: CGSize) -> CGRect {
+        CGRect(x: 8, y: 4, width: max(1, screen.width - 16), height: max(1, screen.height - 64))
+    }
+    private func widths(_ bounds: CGRect) -> ClosedRange<CGFloat> { 170...max(171, min(700, bounds.width, bounds.height / Self.ratio)) }
+    private func resting(_ bounds: CGRect) -> CGRect {
+        let range = widths(bounds), w = min(range.upperBound, max(range.lowerBound, width))
+        return FloatMath.clamp(CGRect(x: bounds.minX + bounds.width * x - w / 2, y: bounds.minY + bounds.height * y - w * Self.ratio / 2,
+                                      width: w, height: w * Self.ratio), in: bounds)
+    }
 
     var body: some View {
         GeometryReader { geo in
-            let mini = hub.mini
-            let shown = min(geo.size.width - 20, max(200, width * pinch))
-            let scale = mini ? shown / Self.canvas.width : 1
-            let size = mini ? CGSize(width: shown, height: shown * 9 / 16) : geo.size
-            let home = mini ? CGPoint(x: right ? geo.size.width - size.width - 10 : 10,
-                                      y: bottom ? geo.size.height - size.height - 62 : 10) : .zero
+            let mini = hub.mini, room = bounds(geo.size)
+            let window = mini ? (held ?? resting(room)) : CGRect(origin: .zero, size: geo.size)
             RacingLapPlayer(row: item.row, showMap: item.showMap, mini: mini)
                 .id(item.id)
                 .frame(width: mini ? Self.canvas.width : geo.size.width, height: mini ? Self.canvas.height : geo.size.height)
                 .allowsHitTesting(!mini)
-                .scaleEffect(scale, anchor: .topLeading)
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .scaleEffect(mini ? window.width / Self.canvas.width : 1, anchor: .topLeading)
+                .frame(width: window.width, height: window.height, alignment: .topLeading)
                 .clipShape(MiniShape(radius: mini ? 14 : 0, outset: mini ? 0 : 3000))
                 .shadow(color: .black.opacity(mini ? 0.6 : 0), radius: 12, y: 4)
                 .overlay {
                     if mini, let clock = hub.clock {
-                        MiniControls(clock: clock)
-                            .contentShape(Rectangle())
-                            .onTapGesture { hub.expand() }
-                            .gesture(move(geo.size, size, home).simultaneously(with: stretch))
+                        MiniControls(clock: clock).contentShape(Rectangle()).onTapGesture { hub.expand() }
+                            .background(mover(room))
                     }
                 }
-                .offset(x: home.x + (mini ? drag.width : 0), y: home.y + (mini ? drag.height : 0))
+                .offset(x: window.minX, y: window.minY)
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: "\(right)\(bottom)\(hub.mini)")
+        .sensoryFeedback(.impact(weight: .light), trigger: hub.mini)
+        .onChange(of: hub.mini) { _, _ in held = nil }
     }
 
-    private func move(_ screen: CGSize, _ size: CGSize, _ home: CGPoint) -> some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($drag) { value, state, _ in state = value.translation }
-            .onEnded { value in
-                withAnimation(.snappy) {
-                    right = home.x + size.width / 2 + value.predictedEndTranslation.width > screen.width / 2
-                    bottom = home.y + size.height / 2 + value.predictedEndTranslation.height > screen.height / 2
-                }
-            }
-    }
-
-    private var stretch: some Gesture {
-        MagnifyGesture()
-            .updating($pinch) { value, state, _ in state = value.magnification }
-            .onEnded { value in width = min(620, max(200, width * value.magnification)) }
+    private func mover(_ bounds: CGRect) -> some View {
+        MoveAndPinch(began: { held = resting(bounds) },
+                     moved: { step in held = held?.offsetBy(dx: step.width, dy: step.height) },
+                     pinched: { factor, point in
+                         held = held.map { FloatMath.pinch($0, by: factor, at: point, widths: widths(bounds), ratio: Self.ratio) }
+                     },
+                     ended: { speed in
+                         guard let window = held else { return }
+                         let rest: CGRect
+                         switch FloatMath.settle(window, velocity: speed, in: bounds) {
+                         case .here(let r), .offLeft(let r), .offRight(let r): rest = r
+                         }
+                         withAnimation(.snappy) {
+                             x = (rest.midX - bounds.minX) / bounds.width
+                             y = (rest.midY - bounds.minY) / bounds.height
+                             width = rest.width
+                             held = nil
+                         }
+                     })
     }
 }
 
