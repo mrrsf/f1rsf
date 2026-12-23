@@ -15,6 +15,7 @@ struct RacingLapPlayer: View {
     let mini: Bool
     @AppStorage("pitwall.player.autoPip") private var autoPip = true
     @AppStorage("pitwall.player.liveActivity") private var liveActivity = true
+    @AppStorage("pitwall.player.mixMap") private var mixMap = true
     @Environment(\.scenePhase) private var phase
     @GestureState private var holding = false
     @State private var rateBeforeHold = 1.0
@@ -120,6 +121,7 @@ struct RacingLapPlayer: View {
                     Button("Browser options") { useBrowser() }
                 }
                 Toggle("Small window when I leave the app", isOn: $autoPip)
+                if autoPip { Toggle("Include the map in it", isOn: $mixMap) }
                 Toggle("Lock Screen and Dynamic Island", isOn: $liveActivity)
                 if !row.isLive { Button("Start from the beginning") { clock.send("seek", 0) } }
                 Button("Reload video") {
@@ -583,6 +585,7 @@ private struct LapFrame: UIViewRepresentable {
         clock.webEngine = PlayerAudio.engineHosts.contains(url.host ?? "") && !clock.engineFailed && (auto || clock.wantsWebEngine)
         if clock.webEngine {
             config.userContentController.addUserScript(WKUserScript(source: PlayerAudio.engineScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            config.userContentController.addUserScript(WKUserScript(source: PipMix.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
         config.userContentController.addUserScript(WKUserScript(source: VideoClock.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         config.userContentController.add(context.coordinator, name: "pitClock")

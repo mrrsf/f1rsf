@@ -39,6 +39,7 @@ struct BroadcastMap: View {
     @State private var cooling = false
     @State private var automaticOffset: Double?
     @State private var liningUp = false
+    @State private var mapSent = Date.distantPast
     @State private var lineUpFailed = false
     @State private var searchWithVideo = false
     @MainActor private static var tried = Set<String>()
@@ -79,7 +80,7 @@ struct BroadcastMap: View {
             follow(force: true)
         }
         .onChange(of: clock.tick) { _, _ in follow(); publish() }
-        .onChange(of: activeDrivers) { _, _ in publish() }
+        .onChange(of: activeDrivers) { _, drivers in publish(); clock.mixFocus = drivers; clock.refreshMix() }
         .onChange(of: activeDrivers) { _, drivers in engine?.selectedDrivers = drivers }
         .onChange(of: selected) { _, driver in if driver != nil { captionDrivers = [] } }
         .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
@@ -91,9 +92,9 @@ struct BroadcastMap: View {
                           microphone: microphone,
                           people: { timing?.drivers.values.map { .init(number: $0.number, name: $0.fullName, team: $0.teamName) } ?? [] })
         }
-        .onDisappear { engine?.pause(); RaceActivityController.shared.end() }
+        .onDisappear { engine?.pause(); clock.mixMap = nil; RaceActivityController.shared.end() }
         .onChange(of: phase) { _, value in
-            engine?.timingOnly = value == .background
+            engine?.timingOnly = value == .background && !clock.mixing
             if value == .background && !clock.leftForPip { engine?.pause() }
             if value == .active && row.isLive { live.start(token: settings.usableF1TVToken) }
         }
@@ -116,9 +117,41 @@ struct BroadcastMap: View {
         follow(force: true)
     }
 
+    /// The track and the next 45 seconds of every car, for the page to draw into the small window.
+    private func pictureMap() -> String? {
+        let saved = UserDefaults.standard
+        guard !saved.bool(forKey: "pitwall.map.tucked"), !unsynced, let engine, let state = shown, let circuit = state.circuit else { return nil }
+        struct Car: Encodable { let id, name, color: String; let star: Bool; let at: [[Double]?] }
+        struct Map: Encodable { let x, y, w, ratio, shade, from, step: Double; let count: Int; let path: [[Double]]; let cars: [Car] }
+        let size = CGSize(width: 300, height: 246), fit = MapFit(shape: circuit, size: size)
+        func place(_ point: CGPoint) -> [Double] {
+            [(point.x / size.width * 1000).rounded() / 1000, (point.y / size.height * 1000).rounded() / 1000]
+        }
+        let from = max(0, clock.tick.time - 2), step = 0.5, count = 94
+        let offset = (automaticOffset ?? baseOffset) + adjustment
+        let moments = (0..<count).map { index in
+            engine.positions.positions(at: row.mapTime(video: from + Double(index) * step, offset: offset, start: engine.startTime, end: engine.endTime))
+        }
+        let cars = state.drivers.values.map { driver in
+            Car(id: driver.number, name: driver.tla, color: "#" + driver.teamColorHex.replacingOccurrences(of: "#", with: ""),
+                star: settings.favoriteDriverCode != nil && driver.tla == settings.favoriteDriverCode,
+                at: moments.map { $0[driver.number].map { place(fit.map($0)) } })
+        }
+        // Where he left it, but big enough to read in a small window.
+        let w = min(0.62, max(0.36, saved.object(forKey: "pitwall.map.scale") as? Double ?? 0.29)), h = w * 0.82 * 16 / 9
+        let x = (saved.object(forKey: "pitwall.map.x") as? Double ?? 0.85) - w / 2, y = (saved.object(forKey: "pitwall.map.y") as? Double ?? 0.25) - h / 2
+        let map = Map(x: min(0.99 - w, max(0.01, x)), y: min(0.98 - h, max(0.02, y)), w: w, ratio: 0.82,
+                      shade: saved.object(forKey: "pitwall.map.shade") as? Double ?? 0.5, from: from, step: step, count: count,
+                      path: fit.mappedOutline.map(place), cars: cars)
+        return (try? JSONEncoder().encode(map)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
     /// The Lock Screen and Dynamic Island.
     private func publish() {
         guard clock.tick.running, !unsynced, let state = shown else { return }
+        clock.mixMap = { pictureMap() }
+        clock.prepareMix()
+        if clock.mixing, Date().timeIntervalSince(mapSent) > 15 { mapSent = Date(); clock.refreshMix() }
         var now = RaceActivity.ContentState()
         if let engine, !row.isLive, let first = engine.lapStart(1), engine.currentTime < first { now.preRace = true }
         now.lap = state.currentLap

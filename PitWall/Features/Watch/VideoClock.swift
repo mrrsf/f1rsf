@@ -42,24 +42,70 @@ import AVKit
     }
     private var wasMuted = false
 
-    /// Leaving the app: carry on in the system's small window. Coming back puts the video where it was.
+    /// The map to draw into the small window, as JSON, and who to highlight. Nil when there's nothing worth showing.
+    var mixMap: (() -> String?)?
+    var mixFocus: [String] = []
+    private(set) var mixing = false
+    private var mixPrepared = false
+    /// Set if this phone froze or blacked out the combined picture with this version of the app.
+    private static var mixBadKey: String { "pitwall.mix.bad." + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") }
+    private var mixAllowed: Bool {
+        let defaults = UserDefaults.standard
+        return webEngine && native == nil && rate == 1 && defaults.object(forKey: "pitwall.player.mixMap") as? Bool != false && !defaults.bool(forKey: Self.mixBadKey)
+    }
+
+    func prepareMix() {
+        guard !mixPrepared, mixAllowed, ready, let web, let frame else { return }
+        mixPrepared = true
+        web.callAsyncJavaScript("return window.__pitMix ? await window.__pitMix.prepare() : 'missing'", arguments: [:], in: frame, in: .page) { result in
+            AppLog.add("window", "Map and video window: \((try? result.get()) as? String ?? "no answer")")
+        }
+    }
+
+    func refreshMix() {
+        guard mixing, let web, let frame, let map = mixMap?() else { return }
+        web.callAsyncJavaScript("window.__pitMix.map(JSON.parse(map)); window.__pitMix.focus(focus)", arguments: ["map": map, "focus": mixFocus], in: frame, in: .page) { _ in }
+    }
+
+    /// Leaving the app: carry on in the system's small window, with the map if possible. Coming back puts the video where it was.
     func leaveApp() {
-        guard native == nil, ready, tick.running else { return }
+        guard native == nil, ready, tick.running, !leftForPip, let web, let frame else { return }
         leftForPip = true
-        guard let web, let frame else { return }
+        let map = mixPrepared && mixAllowed ? mixMap?() ?? "" : ""
+        mixing = !map.isEmpty
         web.callAsyncJavaScript("""
+            if(map && window.__pitMix){
+              window.__pitMix.map(JSON.parse(map)); window.__pitMix.focus(focus);
+              if(await window.__pitMix.start()==='on') return 'map and video';
+            }
             window.__pitTransport('pipOn',0);
             await new Promise(r=>setTimeout(r,250));
             const v=[...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth-a.clientWidth)[0];
             return (v?.webkitPresentationMode||'none')+(v?.paused?' paused':' playing');
-            """, arguments: [:], in: frame, in: .page) { result in
-            AppLog.add("video", "Leaving the app\(PlayerHub.shared.mini ? " from the small window" : ""): \((try? result.get()) as? String ?? "no answer")")
+            """, arguments: ["map": map, "focus": mixFocus], in: frame, in: .page) { [weak self] result in
+            let answer = (try? result.get()) as? String ?? "no answer"
+            if answer != "map and video" { self?.mixing = false }
+            AppLog.add("window", "Leaving the app\(PlayerHub.shared.mini ? " from the small window" : ""): \(answer)")
         }
     }
     func returnToApp() {
         guard leftForPip else { return }
         leftForPip = false
-        send("pipOff")
+        mixing = false
+        guard let web, let frame else { return }
+        web.callAsyncJavaScript("const r=window.__pitMix?window.__pitMix.stop():''; if(!r) window.__pitTransport('pipOff',0); return r",
+                                arguments: [:], in: frame, in: .page) { result in
+            guard let text = (try? result.get()) as? String, let data = text.data(using: .utf8),
+                  let report = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            func number(_ key: String) -> Double { (report[key] as? NSNumber)?.doubleValue ?? 0 }
+            let seconds = number("seconds"), moved = number("video")
+            AppLog.add("window", "Back after \(Int(seconds))s: race moved \(Int(moved))s, \(Int(number("draws"))) pictures, \(Int(number("dark")))/\(Int(number("looks"))) black, sound in \(Int(number("loud"))), resumed \(Int(number("resumed"))) \(report["error"] as? String ?? "")")
+            guard seconds > 5 else { return }
+            if moved < seconds * 0.6 || number("draws") < seconds * 6 || (number("looks") > 3 && number("dark") == number("looks")) || (number("looks") > 8 && number("loud") == 0) {
+                UserDefaults.standard.set(true, forKey: Self.mixBadKey)
+                AppLog.add("window", "It didn't keep up, so the plain video will be used next time")
+            }
+        }
     }
     @Published var ready = false
     @Published var scrubbing = false
@@ -160,6 +206,8 @@ import AVKit
     func reset() {
         rate = 1
         leftForPip = false
+        mixing = false
+        mixPrepared = false
         audioBlocked = false
         audioLost = false
         audioQuiet = false
@@ -344,7 +392,7 @@ import AVKit
         if(window.__pitRate && v.playbackRate!==window.__pitRate) v.playbackRate=window.__pitRate;
         const msg=[v.currentTime||0,Number.isFinite(v.duration)?v.duration:0,
                    !v.paused&&!v.ended&&!v.seeking&&v.readyState>=3,
-                   v.seeking||(!v.paused&&v.readyState<3),v.muted,!!v.error||!!document.querySelector('.jw-state-error')];
+                   v.seeking||(!v.paused&&v.readyState<3),window.__pitMixing?false:v.muted,!!v.error||!!document.querySelector('.jw-state-error')];
         const key=JSON.stringify(msg);
         if(key===last) return;
         last=key;

@@ -116,7 +116,7 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 ### Floating windows and units (23 Dec 2026)
 
 - `MoveAndPinch` puts UIKit pan and pinch recognisers on the window so both work together; SwiftUI cancelled its drag when a second finger landed, which made the window jump. `FloatMath` (tested) keeps the point under the fingers fixed. Both the mini player and the map now stay where they're put; a flick sends them to a corner, and the map can be thrown off the side.
-- He asked for video and map combined in system picture in picture. Not built: iOS shows a single video there, WebKit stops page drawing and inline video in the background, and doing it natively would mean taking the raw stream out of an unofficial site's player.
+- He asked for video and map combined in system picture in picture. A native player on the raw stream was declined (unofficial site). Built instead inside the page, see below.
 - `leaveApp()` logs the result as `[video] Leaving the app`.
 - `AppSettings.mph`: asked in setup, or once by an alert for existing installs; in Settings too. Data stays in km/h internally.
 
@@ -129,6 +129,13 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 ### Freezing fixed (23 Dec 2026)
 
 - 1.0.38 froze about every second on Malaysia (called Bahrain in OpenF1's data): a 4 h recording with a very late start, so the hidden search looked before the race and kept a second stream loading for 45 s+. `LapFinder` now aims from the real lap times, skips red-flag laps, waits for his video to have 6 s in hand, stops after two stalls, 26 looks or 40 s, and tries once per recording per launch.
+
+### Map and video in one small window (23 Dec 2026)
+
+- `PipMix.swift`: a canvas draws the race plus the map, `captureStream()` feeds a second video, and that goes into picture in picture. Sound is decoded from the copied audio segments and carried by the same stream.
+- iPad simulator results (branch `check/pip`): page drawing continues after leaving the app; an unmuted source video is paused by iOS and can't be resumed; a MUTED one keeps playing. Hence the muted source. The full code with sound was only checked with the app open, NOT in the background, and the simulator doesn't enforce the background graphics limits of a real phone.
+- `returnToApp()` logs `[window] Back after ...` and falls back to the plain video window for that app version if it froze, went black or lost sound. Toggle in the ... menu.
+- Swift sends 45 s of car positions at a time and refreshes every 15 s, so the map stops if iOS suspends the app.
 
 ## Battery and heat (22 Dec 2026)
 
