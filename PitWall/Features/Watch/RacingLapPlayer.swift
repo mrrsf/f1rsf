@@ -285,6 +285,7 @@ struct RacingLapPlayer: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             if autoPip { clock.leaveApp() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in clock.nudgeWindow() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in clock.returnToApp() }
         .onAppear {
             PlayerHub.shared.clock = clock

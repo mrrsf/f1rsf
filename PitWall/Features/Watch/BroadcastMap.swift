@@ -39,6 +39,7 @@ struct BroadcastMap: View {
     @State private var cooling = false
     @State private var automaticOffset: Double?
     @State private var liningUp = false
+    @State private var searchCutShort = false
     @State private var mapSent = Date.distantPast
     @State private var lineUpFailed = false
     @State private var searchWithVideo = false
@@ -95,6 +96,15 @@ struct BroadcastMap: View {
         .onDisappear { engine?.pause(); clock.mixMap = nil; RaceActivityController.shared.end() }
         .onChange(of: phase) { _, value in
             engine?.timingOnly = value == .background && !clock.mixing
+            // Leaving stops a search for the race start. Pick it up again on return.
+            if value == .inactive && liningUp { searchCutShort = true }
+            if value == .active && searchCutShort {
+                searchCutShort = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    if automaticOffset == nil && !liningUp { lineUpFailed = false; resync += 1 }
+                }
+            }
             if value == .background && !clock.leftForPip { engine?.pause() }
             if value == .active && row.isLive { live.start(token: settings.usableF1TVToken) }
         }

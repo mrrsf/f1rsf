@@ -77,43 +77,23 @@ import AVKit
         guard native == nil, ready, tick.running || tick.buffering, !leftForPip, let web, let frame else { return }
         leftForPip = true
         mixing = mixPrepared && mapReady && mixAllowed
-        web.callAsyncJavaScript("""
-            const wait=ms=>new Promise(r=>setTimeout(r,ms));
-            const T=window.__pitTrail=[], t0=performance.now(), note=x=>{ if(T.length<40) T.push(Math.round(performance.now()-t0)+' '+x); };
-            if(!window.__pitWatched){
-              window.__pitWatched=true;
-              for(const e of ['pause','play','playing','waiting','webkitpresentationmodechanged','enterpictureinpicture','leavepictureinpicture'])
-                document.addEventListener(e,x=>{ const n=x.target, l=window.__pitTrail; if(l && l.length<40 && n.id!=='pitpeek') l.push(Math.round(performance.now()-window.__pitLeft)+' '+(n.id==='pitmix'?'map:':'')+(e==='webkitpresentationmodechanged'?'mode '+n.webkitPresentationMode:e)); },true);
-              document.addEventListener('visibilitychange',()=>window.__pitTrail?.push(Math.round(performance.now()-window.__pitLeft)+(document.hidden?' hidden':' visible')));
-            }
-            window.__pitLeft=t0;
-            if(mix && window.__pitMix && await window.__pitMix.start()==='on') return 'map and video';
-            const v=[...document.querySelectorAll('video')].filter(x=>x.id!=='pitmix').sort((a,b)=>b.clientWidth-a.clientWidth)[0];
-            let tries=0;
-            note('ask, paused '+v?.paused+', ready '+v?.readyState+', can '+v?.webkitSupportsPresentationMode?.('picture-in-picture'));
-            // The first ask can be ignored, for example just after coming back.
-            for(;tries<12 && v && v.webkitPresentationMode!=='picture-in-picture';tries++){
-              // Straight after coming back, the page can be stuck part-way out of the last window.
-              if(tries===5) window.__pitTransport('pipOff',0);
-              window.__pitTransport('pipOn',0); await wait(70);
-            }
-            const opened=v?.webkitPresentationMode==='picture-in-picture', resumed=()=>{ if(v.paused && window.__pitTrail){ note('resume'); v.play().catch(e=>note('refused '+e.name)); } };
-            // iOS can pause the race as the app closes, even with the window open. Nobody presses pause that fast.
-            if(opened) for(const ms of [150,400,800,1400,2200]) setTimeout(resumed,ms);
-            return (v?.webkitPresentationMode||'none')+(v?.paused?' paused':' playing')+' after '+tries;
-            """, arguments: ["mix": mixing], in: frame, in: .page) { [weak self] result in
+        web.callAsyncJavaScript(LeaveScript.leave, arguments: ["mix": mixing], in: frame, in: .page) { [weak self] result in
             let answer = (try? result.get()) as? String ?? "no answer"
             if answer != "map and video" { self?.mixing = false }
             AppLog.add("window", "Leaving the app\(PlayerHub.shared.mini ? " from the small window" : ""): \(answer)")
         }
+    }
+    /// The app has now really closed. Ask again if the window isn't there.
+    func nudgeWindow() {
+        guard leftForPip, !mixing, let web, let frame else { return }
+        web.callAsyncJavaScript("window.__pitLeave?.check('closed app')", arguments: [:], in: frame, in: .page) { _ in }
     }
     func returnToApp() {
         guard leftForPip else { return }
         leftForPip = false
         mixing = false
         guard let web, let frame else { return }
-        web.callAsyncJavaScript("const r=window.__pitMix?window.__pitMix.stop():''; if(!r) window.__pitTransport('pipOff',0); const T=(window.__pitTrail||[]).join(', '), never=!T.includes('mode picture-in-picture'); window.__pitTrail=null; if(never) window.__pitTransport('play',0); return JSON.stringify({trail:T,report:r})",
-                                arguments: [:], in: frame, in: .page) { result in
+        web.callAsyncJavaScript(LeaveScript.back, arguments: [:], in: frame, in: .page) { result in
             func open(_ text: String?) -> [String: Any]? { text?.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
             let whole = open((try? result.get()) as? String)
             AppLog.add("window", "What happened: \(whole?["trail"] as? String ?? "no answer")")
