@@ -145,6 +145,7 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 ### Swiping out stopped the video (23 Dec 2026)
 
 - 1.0.41 on his phone: leaving the app just stopped the race. Suspects, not confirmed: `PipMix` treated a refused window as him closing it and paused the race, and `leaveApp()` activated the audio session. Both removed/fixed; the map window is now off by default (`pitwall.player.mapWindow`). If the window never opened, the race resumes on return.
+- His log confirmed the first suspect: "Leaving the app: map and video" with no "Back after" line, so iOS refused the window and the mix stopped itself. The same log shows the race pausing about 9 s after a normal window opened (now resumed automatically), and the Dynamic Island updating only once or twice per trip out, so iOS suspends the app soon after leaving.
 - `[window] What happened:` lists timed page events (mode, pause, hidden) for each time he leaves. Use it before changing this again.
 
 ## Battery and heat (22 Dec 2026)

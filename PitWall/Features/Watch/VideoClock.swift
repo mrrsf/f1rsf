@@ -92,7 +92,14 @@ import AVKit
             let tries=0;
             note('ask, paused '+v?.paused+', ready '+v?.readyState+', can '+v?.webkitSupportsPresentationMode?.('picture-in-picture'));
             // The first ask can be ignored, for example just after coming back.
-            for(;tries<12 && v && v.webkitPresentationMode!=='picture-in-picture';tries++){ window.__pitTransport('pipOn',0); await wait(70); }
+            for(;tries<12 && v && v.webkitPresentationMode!=='picture-in-picture';tries++){
+              // Straight after coming back, the page can be stuck part-way out of the last window.
+              if(tries===5) window.__pitTransport('pipOff',0);
+              window.__pitTransport('pipOn',0); await wait(70);
+            }
+            const opened=v?.webkitPresentationMode==='picture-in-picture', resumed=()=>{ if(v.paused && window.__pitTrail){ note('resume'); v.play().catch(e=>note('refused '+e.name)); } };
+            // iOS can pause the race as the app closes, even with the window open. Nobody presses pause that fast.
+            if(opened) for(const ms of [150,400,800,1400,2200]) setTimeout(resumed,ms);
             return (v?.webkitPresentationMode||'none')+(v?.paused?' paused':' playing')+' after '+tries;
             """, arguments: ["mix": mixing], in: frame, in: .page) { [weak self] result in
             let answer = (try? result.get()) as? String ?? "no answer"
