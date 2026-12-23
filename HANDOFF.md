@@ -170,3 +170,10 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - New iPhone registered: run `~/pitwall/pi/profiles.py` first.
 - Pi builds don't go to TestFlight. GitHub no longer builds on push.
 - The Pi cannot run the iOS 27 `@State` macro, so `build.sh` swaps it for a plain wrapper (`PiState`) in its own copy of the sources.
+
+## Float button, 1.0.46 (23 Dec 2026)
+
+- His 1.0.45 log: asked on leaving, page mode flipped in 2 ms, race kept playing for the 7 s he was away. That mode flips on asking, so it does NOT prove iOS showed the window. Coming back, the page then stayed stuck in that mode, so the next trip couldn't ask again ("asked 0").
+- Logs now say `REALLY OPEN` / `REALLY SHUT` from iOS's own events, and `Settled after coming back`.
+- New `pip.enter` button in the player's top bar (`popOut()`): opens the window while the app is in front. It survives leaving and coming back until closed.
+- He asked again to pipe the stream straight into a native player. Declined again for the unofficial rebroadcast site.

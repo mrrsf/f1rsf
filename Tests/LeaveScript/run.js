@@ -1,6 +1,6 @@
 // Runs the page script against a pretend iPhone video. node Tests/LeaveScript/run.js
 const fs=require('fs'),t=fs.readFileSync(__dirname+'/../../PitWall/Features/Watch/LeaveScript.swift','utf8').split('"""');
-const F=Object.getPrototypeOf(async function(){}).constructor, leave=new F('mix',t[1]), back=new F(t[3]), wait=ms=>new Promise(r=>setTimeout(r,ms));
+const F=Object.getPrototypeOf(async function(){}).constructor, pop=new F(t[1]+t[3]), leave=new F('mix',t[1]+t[7]), back=new F(t[9]), wait=ms=>new Promise(r=>setTimeout(r,ms));
 function phone(shuts,ignores=0){
   const h={}; const fire=e=>(h[e]||[]).slice().forEach(f=>f());
   const v={id:'',clientWidth:300,paused:false,webkitPresentationMode:'inline',asks:0,
@@ -8,7 +8,7 @@ function phone(shuts,ignores=0){
     play(){ v.paused=false; return Promise.resolve(); }, pause(){ if(!v.paused){ v.paused=true; setTimeout(()=>fire('pause'),1); } },
     set(m){ if(v.webkitPresentationMode===m) return; v.webkitPresentationMode=m; setTimeout(()=>fire('webkitpresentationmodechanged'),1); },
     webkitSetPresentationMode(m){ if(m==='inline') return v.set(m); v.asks++; if(ignores-->0) return; v.set(m); if(shuts-->0) setTimeout(()=>{ v.set('inline'); v.pause(); },116); }};
-  global.window={}; global.document={querySelectorAll:()=>[v]}; return v;
+  global.window={}; const d={}; global.document={querySelectorAll:()=>[v],addEventListener:(e,f)=>d[e]=f}; v.set=(o=>m=>{ const was=v.webkitPresentationMode; o(m); if(was!==m) setTimeout(()=>d[m==='inline'?'leavepictureinpicture':'enterpictureinpicture']?.(),m==='inline'?2:60); })(v.set); return v;
 }
 let bad=0; const ok=(n,c)=>{ console.log((c?'ok   ':'FAIL ')+n); if(!c) bad++; };
 (async()=>{
@@ -21,5 +21,7 @@ let bad=0; const ok=(n,c)=>{ console.log((c?'ok   ':'FAIL ')+n); if(!c) bad++; }
   }
   let v=phone(0); await leave(false); await wait(200); await back(); await wait(1200); ok('back quickly: inline and playing',v.webkitPresentationMode==='inline'&&!v.paused);
   await leave(false); await wait(800); ok('straight out again',v.webkitPresentationMode==='picture-in-picture'&&!v.paused); await back();
+  v=phone(0); ok('button opens it',(await pop()).startsWith('really open')); ok('leaving keeps it',(await leave(false))==='already in its own window'); await back(); await wait(2000);
+  ok('coming back keeps it',v.webkitPresentationMode==='picture-in-picture'); await pop(); await wait(20); ok('button closes it',v.webkitPresentationMode==='inline');
   process.exit(bad?1:0);
 })();

@@ -94,6 +94,8 @@ struct RacingLapPlayer: View {
             Button { showMap.toggle() } label: {
                 Image(systemName: showMap ? "map.fill" : "map").frame(width: 38, height: 44)
             }.accessibilityLabel(showMap ? "Hide map" : "Map")
+            Button { clock.popOut() } label: { Image(systemName: "pip.enter").frame(width: 38, height: 44) }
+                .accessibilityLabel("Float over other apps")
             AirPlayButton().frame(width: 38, height: 44)
             Button {
                 chrome = true

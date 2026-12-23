@@ -102,15 +102,29 @@ import AVKit
         guard leftForPip, !mixing, let web, let frame else { return }
         web.callAsyncJavaScript("window.__pitLeave?.check('closed app')", arguments: [:], in: frame, in: .page) { _ in }
     }
+    /// Opens iOS's floating window now, or closes it.
+    func popOut() {
+        guard native == nil else { send("pip"); return }
+        guard let web, let frame else { return }
+        web.callAsyncJavaScript(LeaveScript.popOut, arguments: [:], in: frame, in: .page) { result in
+            AppLog.add("window", "Pop out: \((try? result.get()) as? String ?? "no answer")")
+        }
+    }
     func returnToApp() {
         letGo()
         guard leftForPip else { return }
         leftForPip = false
         mixing = false
         guard let web, let frame else { return }
-        web.callAsyncJavaScript(LeaveScript.back, arguments: [:], in: frame, in: .page) { result in
+        web.callAsyncJavaScript(LeaveScript.back, arguments: [:], in: frame, in: .page) { [weak self] result in
             func open(_ text: String?) -> [String: Any]? { text?.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
             let whole = open((try? result.get()) as? String)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(2.5))
+                guard let self, !self.leftForPip, let web = self.web, let frame = self.frame else { return }
+                let state = try? await web.callAsyncJavaScript(LeaveScript.after, arguments: [:], in: frame, contentWorld: .page)
+                AppLog.add("window", "Settled after coming back: \(state as? String ?? "no answer")")
+            }
             AppLog.add("window", "What happened: \(whole?["trail"] as? String ?? "no answer")")
             guard let report = open(whole?["report"] as? String) else { return }
             func number(_ key: String) -> Double { (report[key] as? NSNumber)?.doubleValue ?? 0 }
