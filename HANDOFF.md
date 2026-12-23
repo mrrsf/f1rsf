@@ -155,3 +155,10 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - `ScanPace` (in `BroadcastCue.swift`, tested in `Tests/BroadcastCue`): 1.8 s normally, 3 s when nothing changes or the phone is warm, 4.5 s when hot or in Low Power Mode, stopped when critical. No scanning when the map is hidden in full screen, or when a pinned driver makes it pointless.
 - Next, only after real measurements: driver guesses from race data (overtakes, pits, race control), cached results for rewinds, Eco/Balanced modes. Audio transcription and visual car recognition are parked.
 - 1.0.26 (run 50915347089) built and published to f1rsf.web.app and TestFlight, 22 Dec 2026. Battery log and new caption crops not yet tried on a real phone; waiting for Raphael's Auto on / Auto off replays.
+
+## Leaving the app, 1.0.45 (23 Dec 2026)
+
+- His 1.0.42 log: the window opened at 0 ms, iOS shut it at 116 ms, paused the race at 1152 ms, and the page then seems to have frozen (no retry timers ran). The old code stopped asking once the window had opened.
+- `LeaveScript.swift` now asks again whenever the window shuts before it has stayed open 1.5 s, and plays again after early pauses. After that, closing or pausing is treated as the viewer's choice.
+- Leaving also stops the hidden search for the race start (it was running in that log) and restarts it on return. `holdOpen()` asks iOS for extra running time. `nudgeWindow()` asks again once the app is in the background.
+- `node Tests/LeaveScript/run.js` tests the script against a pretend video. Not confirmed on a real iPhone.

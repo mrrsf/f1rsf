@@ -73,15 +73,29 @@ import AVKit
 
     /// Leaving the app: carry on in the system's small window, with the map if possible. Coming back puts the video where it was.
     /// There's only a moment before iOS stops the app, so the map was sent earlier and this just flips the switch.
+    private var extraTime = UIBackgroundTaskIdentifier.invalid
     func leaveApp() {
         guard native == nil, ready, tick.running || tick.buffering, !leftForPip, let web, let frame else { return }
         leftForPip = true
         mixing = mixPrepared && mapReady && mixAllowed
+        holdOpen()
         web.callAsyncJavaScript(LeaveScript.leave, arguments: ["mix": mixing], in: frame, in: .page) { [weak self] result in
             let answer = (try? result.get()) as? String ?? "no answer"
             if answer != "map and video" { self?.mixing = false }
             AppLog.add("window", "Leaving the app\(PlayerHub.shared.mini ? " from the small window" : ""): \(answer)")
         }
+    }
+    /// Asks iOS for time after closing, so the page isn't frozen while it's still getting the window open.
+    private func holdOpen() {
+        letGo()
+        extraTime = UIApplication.shared.beginBackgroundTask(withName: "Race window") { [weak self] in
+            MainActor.assumeIsolated { self?.letGo() }
+        }
+    }
+    private func letGo() {
+        guard extraTime != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(extraTime)
+        extraTime = .invalid
     }
     /// The app has now really closed. Ask again if the window isn't there.
     func nudgeWindow() {
@@ -89,6 +103,7 @@ import AVKit
         web.callAsyncJavaScript("window.__pitLeave?.check('closed app')", arguments: [:], in: frame, in: .page) { _ in }
     }
     func returnToApp() {
+        letGo()
         guard leftForPip else { return }
         leftForPip = false
         mixing = false
