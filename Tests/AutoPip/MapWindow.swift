@@ -29,6 +29,12 @@ import UIKit
     var changed: (Bool) -> Void = { _ in }
     /// The window froze or never got a picture, so the plain one is the better choice.
     var failed: () -> Void = {}
+    /// Pictures a second while the app is open.
+    var idlePace = 1.0
+    /// Tell iOS the video has no end, so it shows no progress bar.
+    var endless = false
+    /// Ask iOS for the window the moment the app starts to close, as well as letting it decide.
+    var push = false
 
     private var output: AVPlayerItemVideoOutput?
     private weak var item: AVPlayerItem?
@@ -36,6 +42,9 @@ import UIKit
     private var picture: Picture?
     private var asked = Date.distantPast
     private(set) var pictures = 0
+    /// The last clean picture and its time in the video, before any map is drawn on it.
+    private(set) var latest: (CVPixelBuffer, Double)?
+    private var closed = false
     private(set) var withMap = 0
     private var away = false
     private var leftAt = Date.distantPast
@@ -59,6 +68,7 @@ import UIKit
         self.pip = pip
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(gone), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
@@ -98,7 +108,7 @@ import UIKit
     @objc private func leaving() {
         let open = pip?.isPictureInPictureActive == true
         guard enabled, automatic || open, !away else { return }
-        away = true
+        away = true; closed = false
         leftAt = Date(); openedAt = open ? Date() : nil
         leftTime = player.currentTime().seconds
         picturesWhenLeft = pictures; withMap = 0; resumed = 0; problem = ""
@@ -107,7 +117,10 @@ import UIKit
         changed(true)
         refresh()
         pace(slow: false)
+        if push && !open { pip?.startPictureInPicture() }
     }
+
+    @objc private func gone() { closed = true }
 
     @objc private func back() {
         guard away else { return }
@@ -116,6 +129,7 @@ import UIKit
         changed(false)
         if enabled { pace(slow: true) }
         let seconds = Date().timeIntervalSince(leftAt), moved = player.currentTime().seconds - leftTime, drawn = pictures - picturesWhenLeft
+        guard closed || openedAt != nil else { return }   // a screenshot or a glance at Control Centre
         let opened = openedAt.map { "opened after \(Int($0.timeIntervalSince(leftAt) * 1000)) ms" } ?? "didn't open"
         log("Map window \(opened). Away \(Int(seconds))s: race moved \(moved.isFinite ? Int(moved) : 0)s, \(drawn) pictures, \(withMap) with the map, resumed \(resumed)\(problem.isEmpty ? "" : ", " + problem)")
         if openedAt != nil, seconds > 8, wasPlaying, !pausedByHim, Double(drawn) < seconds * 5 { failed() }
@@ -126,7 +140,7 @@ import UIKit
     private func pace(slow: Bool) {
         timer?.invalidate()
         // One picture a second in the app keeps the window ready. Outside it runs at full speed.
-        let timer = Timer(timeInterval: slow ? 1 : 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } }
+        let timer = Timer(timeInterval: slow ? 1 / idlePace : 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         step()
@@ -134,7 +148,7 @@ import UIKit
 
     private func drop() {
         if let output { item?.remove(output) }
-        output = nil; item = nil
+        output = nil; item = nil; latest = nil
     }
 
     private func attach() -> AVPlayerItemVideoOutput? {
@@ -168,8 +182,9 @@ import UIKit
         if away || pip?.isPictureInPictureActive == true {
             let spare = picture.map { $0.from + $0.step * Double($0.count - 1) - now } ?? 0
             if spare < 30 || now < (picture?.from ?? .infinity) { refresh(after: spare > 0 && picture != nil ? 5 : 1) }
+            latest = nil
             draw(on: pixels, at: now)
-        }
+        } else { latest = (pixels, now) }
         show(pixels)
     }
 
@@ -272,7 +287,7 @@ import UIKit
     }
     func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange {
         // The layer's clock is the phone's, so place the recording around it.
-        guard let length = player.currentItem?.duration, length.isNumeric else { return CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity) }
+        guard !endless, let length = player.currentItem?.duration, length.isNumeric else { return CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity) }
         return CMTimeRange(start: CMClockGetTime(CMClockGetHostTimeClock()) - player.currentTime(), duration: length)
     }
     func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool { player.timeControlStatus == .paused }
