@@ -62,27 +62,32 @@ import AVKit
         }
     }
 
+    private var mapReady = false
+    /// Keeps the page's copy of the map a little ahead, in the app as well as out of it.
     func refreshMix() {
-        guard mixing, let web, let frame, let map = mixMap?() else { return }
+        guard mixPrepared, mixAllowed, let web, let frame else { return }
+        guard let map = mixMap?() else { mapReady = false; return }
+        mapReady = true
         web.callAsyncJavaScript("window.__pitMix.map(JSON.parse(map)); window.__pitMix.focus(focus)", arguments: ["map": map, "focus": mixFocus], in: frame, in: .page) { _ in }
     }
 
     /// Leaving the app: carry on in the system's small window, with the map if possible. Coming back puts the video where it was.
+    /// There's only a moment before iOS stops the app, so the map was sent earlier and this just flips the switch.
     func leaveApp() {
-        guard native == nil, ready, tick.running, !leftForPip, let web, let frame else { return }
+        guard native == nil, ready, tick.running || tick.buffering, !leftForPip, let web, let frame else { return }
         leftForPip = true
-        let map = mixPrepared && mixAllowed ? mixMap?() ?? "" : ""
-        mixing = !map.isEmpty
+        mixing = mixPrepared && mapReady && mixAllowed
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
         web.callAsyncJavaScript("""
-            if(map && window.__pitMix){
-              window.__pitMix.map(JSON.parse(map)); window.__pitMix.focus(focus);
-              if(await window.__pitMix.start()==='on') return 'map and video';
-            }
-            window.__pitTransport('pipOn',0);
-            await new Promise(r=>setTimeout(r,250));
-            const v=[...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth-a.clientWidth)[0];
-            return (v?.webkitPresentationMode||'none')+(v?.paused?' paused':' playing');
-            """, arguments: ["map": map, "focus": mixFocus], in: frame, in: .page) { [weak self] result in
+            const wait=ms=>new Promise(r=>setTimeout(r,ms));
+            if(mix && window.__pitMix && await window.__pitMix.start()==='on') return 'map and video';
+            const v=[...document.querySelectorAll('video')].filter(x=>x.id!=='pitmix').sort((a,b)=>b.clientWidth-a.clientWidth)[0];
+            let tries=0;
+            // The first ask can be ignored, for example just after coming back.
+            for(;tries<12 && v && v.webkitPresentationMode!=='picture-in-picture';tries++){ window.__pitTransport('pipOn',0); await wait(70); }
+            return (v?.webkitPresentationMode||'none')+(v?.paused?' paused':' playing')+' after '+tries;
+            """, arguments: ["mix": mixing], in: frame, in: .page) { [weak self] result in
             let answer = (try? result.get()) as? String ?? "no answer"
             if answer != "map and video" { self?.mixing = false }
             AppLog.add("window", "Leaving the app\(PlayerHub.shared.mini ? " from the small window" : ""): \(answer)")
@@ -208,6 +213,7 @@ import AVKit
         leftForPip = false
         mixing = false
         mixPrepared = false
+        mapReady = false
         audioBlocked = false
         audioLost = false
         audioQuiet = false
@@ -408,6 +414,8 @@ struct TransportBar: View {
     @ObservedObject var clock: VideoClock
     let live: Bool
     var overlay = false
+    /// Extra space at the edges, for the camera and corners.
+    var room = EdgeInsets()
     @State private var drag: Double?
     private func stamp(_ value: Double) -> String {
         let seconds = Int(value)
@@ -470,7 +478,7 @@ struct TransportBar: View {
                 }
                 Button { clock.send("pip") } label: { Image(systemName: "pip.enter") }.accessibilityLabel("Picture in Picture")
             }.font(.title3)
-        }.onDisappear { clock.scrubbing = false }.padding(.horizontal, 12).disabled(!clock.ready)
+        }.onDisappear { clock.scrubbing = false }.padding(.horizontal, 12).padding(room).disabled(!clock.ready)
             .background(Color.black.opacity(overlay ? 0.52 : 1))
     }
 }

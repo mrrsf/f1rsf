@@ -2,6 +2,10 @@ import SwiftUI
 import WebKit
 import SafariServices
 
+private extension EdgeInsets {
+    var sides: EdgeInsets { EdgeInsets(top: 0, leading: leading, bottom: 0, trailing: trailing) }
+}
+
 struct RacingLapPlayer: View {
     let row: RacingLap.Session
     @AppStorage("pitwall.player.showMap") private var showMap = true
@@ -16,7 +20,6 @@ struct RacingLapPlayer: View {
     @AppStorage("pitwall.player.autoPip") private var autoPip = true
     @AppStorage("pitwall.player.liveActivity") private var liveActivity = true
     @AppStorage("pitwall.player.mixMap") private var mixMap = true
-    @Environment(\.scenePhase) private var phase
     @GestureState private var holding = false
     @State private var rateBeforeHold = 1.0
     init(row: RacingLap.Session, showMap: Bool = false, mini: Bool = false) {
@@ -147,42 +150,48 @@ struct RacingLapPlayer: View {
 
     /// The race gets the width. The map floats over it when there's room for a strip underneath (the Duo's inner
     /// screen), sits beside it in landscape, and sits under it in portrait.
-    private func arrange(_ size: CGSize, controls: Bool) -> (video: CGRect, map: RacePlacement, canFloat: Bool) {
-        let w = size.width, h = size.height, full = w * 9 / 16
-        guard showMap, w > 1, h > 1 else {
-            let width = min(w, h * 16 / 9)
-            return (CGRect(x: (w - width) / 2, y: (h - width * 9 / 16) / 2, width: width, height: width * 9 / 16),
-                    RacePlacement(map: CGRect(origin: .zero, size: size)), false)
-        }
-        if mini {
-            let video = CGRect(origin: .zero, size: size)
+    /// `glass` is the whole screen. In landscape the video uses all of it, including beside the camera; `safe` is the part
+    /// clear of the camera and corners, where buttons and text stay.
+    private func arrange(_ glass: CGSize, safe: CGRect, controls: Bool) -> (video: CGRect, map: RacePlacement, canFloat: Bool) {
+        let w = glass.width, h = glass.height, full = w * 9 / 16
+        guard w > 1, h > 1 else { return (.zero, RacePlacement(map: .zero), false) }
+        if mini && showMap {
+            let video = CGRect(origin: .zero, size: glass)
             return (video, RacePlacement(map: video, strip: CGRect(x: 0, y: h, width: w, height: 0)), false)
         }
-        if w <= h {
-            let top = min(full, h * 0.6)
-            return (CGRect(x: 0, y: 0, width: w, height: top),
-                    RacePlacement(map: CGRect(x: 0, y: top, width: w, height: h - top)), false)
+        guard showMap else {
+            let room = w > h ? CGRect(origin: .zero, size: glass) : safe, width = min(room.width, room.height * 16 / 9)
+            return (CGRect(x: room.midX - width / 2, y: room.midY - width * 9 / 32, width: width, height: width * 9 / 16),
+                    RacePlacement(map: room), false)
         }
-        let tall = min(full, h - 88), canFloat = tall >= full * 0.9
+        if w <= h {
+            let top = min(safe.width * 9 / 16, safe.height * 0.6)
+            return (CGRect(x: safe.minX, y: safe.minY, width: safe.width, height: top),
+                    RacePlacement(map: CGRect(x: safe.minX, y: safe.minY + top, width: safe.width, height: safe.height - top)), false)
+        }
+        let tall = min(full, h - 86), canFloat = tall >= full * 0.9
         if canFloat && floating {
             let width = tall * 16 / 9, video = CGRect(x: (w - width) / 2, y: 0, width: width, height: tall)
             return (video, RacePlacement(map: video, strip: CGRect(x: 0, y: tall, width: w, height: h - tall), controls: controls, movable: !immersive), true)
         }
-        let width = min(w * 0.66, h * 16 / 9, w - 210), height = width * 9 / 16
+        let width = min(w * 0.68, h * 16 / 9, safe.maxX - 210), height = width * 9 / 16
         return (CGRect(x: 0, y: (h - height) / 2, width: width, height: height),
-                RacePlacement(map: CGRect(x: width, y: 0, width: w - width, height: h)), canFloat)
+                RacePlacement(map: CGRect(x: width, y: safe.minY, width: safe.maxX - width, height: safe.height)), canFloat)
     }
 
     var body: some View {
         GeometryReader { geo in
             let side = geo.size.width > geo.size.height
-            let insets = geo.safeAreaInsets
+            let insets = mini ? EdgeInsets() : geo.safeAreaInsets
+            let glass = CGSize(width: geo.size.width + insets.leading + insets.trailing, height: geo.size.height + insets.top + insets.bottom)
+            let safe = CGRect(x: insets.leading, y: insets.top, width: geo.size.width, height: geo.size.height)
             let controls = !mini && (chrome || !clock.tick.running || !clock.ready)
-            let plan = arrange(geo.size, controls: controls)
-            let box = immersive ? CGRect(origin: .zero, size: geo.size) : plan.video
-            // In full screen the video can reach the glass. Keep buttons in the safe area on either display.
-            let canvasWidth = box.width + (immersive ? insets.leading + insets.trailing : 0)
-            let canvasHeight = box.height + (immersive ? insets.top + insets.bottom : 0)
+            let plan = arrange(glass, safe: safe, controls: controls)
+            let box = immersive ? CGRect(origin: .zero, size: glass) : plan.video
+            // Buttons over the video keep clear of the camera and corners.
+            let clear = EdgeInsets(top: max(0, safe.minY - box.minY), leading: max(0, safe.minX - box.minX),
+                                   bottom: max(0, box.maxY - safe.maxY), trailing: max(0, box.maxX - safe.maxX))
+            let canvasWidth = box.width, canvasHeight = box.height
             let zoom = immersive && fill && clock.ready && canvasWidth > 0 && canvasHeight > 0 ? max(canvasWidth / canvasHeight * 9 / 16, canvasHeight / canvasWidth * 16 / 9) : 1
             ZStack(alignment: .topLeading) {
                 Color.clear
@@ -191,9 +200,6 @@ struct RacingLapPlayer: View {
                     .scaleEffect(zoom)
                     .frame(width: canvasWidth, height: canvasHeight)
                     .clipped()
-                    .offset(x: immersive ? (insets.trailing - insets.leading) / 2 : 0,
-                            y: immersive ? (insets.bottom - insets.top) / 2 : 0)
-                    .frame(width: box.width, height: box.height)
                     .overlay {
                         if clock.ready && clock.tick.running {
                             Color.clear.contentShape(Rectangle())
@@ -221,7 +227,7 @@ struct RacingLapPlayer: View {
                 if showMap {
                     BroadcastMap(place: plan.map, canFloat: plan.canFloat, floating: $floating,
                                  row: row, clock: clock, feed: feeds.indices.contains(index) ? feeds[index].name : "")
-                        .frame(width: geo.size.width, height: geo.size.height)
+                        .frame(width: glass.width, height: glass.height)
                         .opacity(immersive ? 0 : 1).allowsHitTesting(!immersive).accessibilityHidden(immersive)
                 }
                 // Faded rather than removed, so an open menu isn't closed when the controls hide.
@@ -239,18 +245,20 @@ struct RacingLapPlayer: View {
                                 Label(fill ? "Fit" : "Fill", systemImage: fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                                     .font(.subheadline.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
                             }
-                        }.padding(8)
+                        }.padding(8).padding(clear.sides).padding(.top, clear.top)
                     } else {
-                        header.background(Color.black.opacity(0.55))
+                        header.padding(clear.sides).padding(.top, clear.top).background(Color.black.opacity(0.55))
                     }
                     Spacer(minLength: 0).allowsHitTesting(false)
-                    TransportBar(clock: clock, live: row.isLive, overlay: true)
+                    TransportBar(clock: clock, live: row.isLive, overlay: true, room: EdgeInsets(top: 0, leading: clear.leading, bottom: clear.bottom, trailing: clear.trailing))
                 }
                 .frame(width: box.width, height: box.height)
                 .opacity(controls ? 1 : 0).allowsHitTesting(controls).accessibilityHidden(!controls)
                 .offset(x: box.minX, y: box.minY)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .frame(width: glass.width, height: glass.height)
+            .offset(x: -insets.leading, y: -insets.top)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .statusBarHidden(side && !mini)
             .persistentSystemOverlays(side && !mini ? .hidden : .automatic)
         }
@@ -273,10 +281,11 @@ struct RacingLapPlayer: View {
             guard !row.isLive else { return }
             if down { rateBeforeHold = clock.rate; clock.setRate(2) } else { clock.setRate(rateBeforeHold) }
         }
-        .onChange(of: phase) { _, now in
-            if now == .inactive && autoPip { clock.leaveApp() }
-            if now == .active { clock.returnToApp() }
+        // The earliest sign of leaving, as in Jellyjam. SwiftUI's own signal can arrive too late.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            if autoPip { clock.leaveApp() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in clock.returnToApp() }
         .onAppear {
             PlayerHub.shared.clock = clock
             if forceMap { showMap = true }

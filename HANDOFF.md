@@ -137,6 +137,11 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - `returnToApp()` logs `[window] Back after ...` and falls back to the plain video window for that app version if it froze, went black or lost sound. Toggle in the ... menu.
 - Swift sends 45 s of car positions at a time and refreshes every 15 s, so the map stops if iOS suspends the app.
 
+### Leaving the app and dead space (23 Dec 2026)
+
+- He reported swiping out didn't always start picture in picture. Same approach as Jellyjam's `PiPHandle`: act on `willResignActiveNotification` (earlier than `scenePhase`), claim the audio session, and retry up to 12 times. The map is sent to the page every 12 s beforehand, so leaving only flips the switch.
+- Landscape layouts now use the whole screen, including the camera side (84 pt was left black on the Duo); buttons stay in the safe area through `clear`.
+
 ## Battery and heat (22 Dec 2026)
 
 - `Core/PowerLog.swift`: while the player is open, samples battery and heat every 30 s, counting only time with video running and the phone unplugged. Sessions of 5+ min are kept (last 30) in Settings > Battery & heat, and summarised in the diagnostics log. It records map, Auto, inner-screen and Low Power minutes, plus scan count and average scan time. Battery level can be coarse, so a 2-hour rate needs 45+ min.

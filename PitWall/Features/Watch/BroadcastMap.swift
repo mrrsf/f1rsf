@@ -80,7 +80,7 @@ struct BroadcastMap: View {
             follow(force: true)
         }
         .onChange(of: clock.tick) { _, _ in follow(); publish() }
-        .onChange(of: activeDrivers) { _, drivers in publish(); clock.mixFocus = drivers; clock.refreshMix() }
+        .onChange(of: activeDrivers) { _, drivers in publish(); clock.mixFocus = drivers; if clock.mixing { clock.refreshMix() } }
         .onChange(of: activeDrivers) { _, drivers in engine?.selectedDrivers = drivers }
         .onChange(of: selected) { _, driver in if driver != nil { captionDrivers = [] } }
         .task(id: "\(autoRead)-\(feed)") { await readCaptions() }
@@ -151,7 +151,7 @@ struct BroadcastMap: View {
         guard clock.tick.running, !unsynced, let state = shown else { return }
         clock.mixMap = { pictureMap() }
         clock.prepareMix()
-        if clock.mixing, Date().timeIntervalSince(mapSent) > 15 { mapSent = Date(); clock.refreshMix() }
+        if Date().timeIntervalSince(mapSent) > 12 { mapSent = Date(); clock.refreshMix() }
         var now = RaceActivity.ContentState()
         if let engine, !row.isLive, let first = engine.lapStart(1), engine.currentTime < first { now.preRace = true }
         now.lap = state.currentLap
@@ -229,7 +229,7 @@ struct BroadcastMap: View {
                     else {
                         HStack(spacing: 1) { ForEach(activeDrivers, id: \.self) { readout(state, $0) } }
                     }
-                }.frame(height: 50)
+                }.frame(height: min(64, max(44, (place.strip?.height ?? 86) - 36)))
                 HStack(spacing: 14) {
                     lapLabel(state)
                     if row.isLive { liveNote } else { syncMenu }
@@ -238,7 +238,7 @@ struct BroadcastMap: View {
                     }
                     Spacer(minLength: 0)
                     controls
-                }.padding(.horizontal, 12).frame(height: 38)
+                }.padding(.horizontal, 12).frame(height: 36)
             }
         }
     }
@@ -405,7 +405,7 @@ struct BroadcastMap: View {
                 } label: {
                     Label(autoLabel, systemImage: autoRead ? "text.viewfinder" : "viewfinder")
                         .foregroundStyle(autoRead ? Theme.green : .secondary)
-                        .font(.caption.bold())
+                        .font(.caption.bold()).lineLimit(1).fixedSize()
                 }.accessibilityHint("Highlight drivers from broadcast captions and commentary, on device")
                 if autoRead {
                     Menu {

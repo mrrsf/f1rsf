@@ -115,10 +115,11 @@ enum PipMix {
           if(!out.webkitSupportsPresentationMode('picture-in-picture')) return 'no';
           was=v.muted; active=true; planned=null; window.__pitMixing=true; window.__pitMix.closed=false;
           Object.assign(stats,{draws:0,from:v.currentTime,at:performance.now(),dark:0,looks:0,loud:0,resumed:0,error:'',shown:false});
+          // The window first: everything else can happen a moment later.
+          out.webkitSetPresentationMode('picture-in-picture');
           ctx.resume().catch(()=>{});
           draw(); timer=setInterval(draw,1000/FPS); keeper=setInterval(keep,400);
-          out.webkitSetPresentationMode('picture-in-picture');
-          for(let i=0;i<14 && out.webkitPresentationMode!=='picture-in-picture';i++) await new Promise(r=>setTimeout(r,50));
+          for(let i=0;i<8 && out.webkitPresentationMode!=='picture-in-picture';i++){ await new Promise(r=>setTimeout(r,45)); if(i===3) out.webkitSetPresentationMode('picture-in-picture'); }
           if(out.webkitPresentationMode!=='picture-in-picture'){ window.__pitMix.stop(); return 'no'; }
           v.muted=true; out.muted=was; if(out.paused) out.play().catch(()=>{});
           keep();
