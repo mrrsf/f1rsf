@@ -257,7 +257,7 @@ enum PlayerAudio {
       let peek=null, peeker=null;
       const until=async(test,ms)=>{ for(let i=0;i<ms/50 && !test();i++) await new Promise(r=>setTimeout(r,50)); return test(); };
       window.__pitPeek = async t => {
-        if(window.__pitLeave?.on) return 'busy';
+        if(window.__pitReal?.open) return 'busy';
         if(!peek){
           let url; try { url=window.jwplayer().getPlaylistItem().file; } catch {}
           if(!url || !window.Hls) return 'none';

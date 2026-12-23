@@ -56,10 +56,15 @@ struct FloatingPanel<Content: View, Options: View>: View {
                     .overlay(alignment: .topTrailing) { menu }
                     .offset(x: window.minX, y: window.minY)
                     .animation(held == nil ? .snappy : nil, value: controls)
-                    .transition(.move(edge: x > 0.5 ? .trailing : .leading).combined(with: .opacity))
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: tucked)
+        // A swipe out of the app can cut a drag short, which left the window wherever the finger was, even off the screen.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in held = nil }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            held = nil
+            AppLog.add("map", "Back: \(tucked ? "tucked away" : "at \(Int(resting.minX)),\(Int(resting.minY)) size \(Int(resting.width))") in \(Int(area.width))x\(Int(area.height))")
+        }
     }
 
     private var mover: some View {

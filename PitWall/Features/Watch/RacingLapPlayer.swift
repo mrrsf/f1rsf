@@ -19,7 +19,7 @@ struct RacingLapPlayer: View {
     let mini: Bool
     @AppStorage("pitwall.player.autoPip") private var autoPip = true
     @AppStorage("pitwall.player.liveActivity") private var liveActivity = true
-    @AppStorage("pitwall.player.mapWindow") private var mixMap = false
+    @AppStorage("pitwall.player.mapWindow") private var mixMap = true
     @GestureState private var holding = false
     @State private var rateBeforeHold = 1.0
     init(row: RacingLap.Session, showMap: Bool = false, mini: Bool = false) {
@@ -43,6 +43,8 @@ struct RacingLapPlayer: View {
     @State private var skipped: Double?
     @State private var savedAt = 0.0
     @Environment(\.openURL) private var openURL
+
+    private var swipes: Bool { autoPip && clock.canFloat }
 
     private var directReplay: URL? {
         guard players.indices.contains(backup), RacingLap.japanMP4.contains(players[backup].absoluteString) else { return nil }
@@ -94,7 +96,7 @@ struct RacingLapPlayer: View {
             Button { showMap.toggle() } label: {
                 Image(systemName: showMap ? "map.fill" : "map").frame(width: 38, height: 44)
             }.accessibilityLabel(showMap ? "Hide map" : "Map")
-            Button { clock.popOut() } label: { Image(systemName: "pip.enter").frame(width: 38, height: 44) }
+            Button { if clock.native == nil { clock.float(from: "button") } else { clock.send("pip") } } label: { Image(systemName: "pip.enter").frame(width: 38, height: 44) }
                 .accessibilityLabel("Float over other apps")
             AirPlayButton().frame(width: 38, height: 44)
             Button {
@@ -125,8 +127,8 @@ struct RacingLapPlayer: View {
                     }
                     Button("Browser options") { useBrowser() }
                 }
-                Toggle("Small window when I leave the app", isOn: $autoPip)
-                if autoPip { Toggle("Include the map in it (testing)", isOn: $mixMap) }
+                Toggle("Small window when I swipe out", isOn: $autoPip)
+                if autoPip { Toggle("Include the map in it", isOn: $mixMap) }
                 Toggle("Lock Screen and Dynamic Island", isOn: $liveActivity)
                 if !row.isLive { Button("Start from the beginning") { clock.send("seek", 0) } }
                 Button("Reload video") {
@@ -262,7 +264,8 @@ struct RacingLapPlayer: View {
             .offset(x: -insets.leading, y: -insets.top)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .statusBarHidden(side && !mini)
-            .persistentSystemOverlays(side && !mini ? .hidden : .automatic)
+            // Hiding the Home bar would stop the swipe reaching Pit Wall first.
+            .persistentSystemOverlays(side && !mini && !swipes ? .hidden : .automatic)
         }
         .task(id: "\(immersive)-\(chrome)-\(clock.tick.running)-\(clock.qualityOpen)-\(clock.scrubbing)") {
             guard chrome, clock.tick.running, !clock.qualityOpen, !clock.scrubbing else { return }
@@ -283,11 +286,10 @@ struct RacingLapPlayer: View {
             guard !row.isLive else { return }
             if down { rateBeforeHold = clock.rate; clock.setRate(2) } else { clock.setRate(rateBeforeHold) }
         }
-        // The earliest sign of leaving, as in Jellyjam. SwiftUI's own signal can arrive too late.
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            if autoPip { clock.leaveApp() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in clock.nudgeWindow() }
+        // iOS won't open its small window once the app is closing, so take the swipe first, open it, then leave.
+        .defersSystemGestures(on: swipes ? .bottom : [])
+        .background(SwipeAway(enabled: swipes) { clock.float(from: "swipe") })
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in clock.willLeave() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in clock.returnToApp() }
         .onAppear {
             PlayerHub.shared.clock = clock

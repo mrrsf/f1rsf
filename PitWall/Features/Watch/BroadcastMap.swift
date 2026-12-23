@@ -40,6 +40,8 @@ struct BroadcastMap: View {
     @State private var automaticOffset: Double?
     @State private var liningUp = false
     @State private var searchCutShort = false
+    @State private var returns = 0
+    @State private var wasAway = false
     @State private var mapSent = Date.distantPast
     @State private var lineUpFailed = false
     @State private var searchWithVideo = false
@@ -56,6 +58,8 @@ struct BroadcastMap: View {
                 } options: {
                     Button("Beside the video") { withAnimation(.snappy) { floating = false } }
                 }
+                .id(returns)   // drawn afresh after coming back, above whatever the small window left behind
+                .zIndex(1)
                 if strip.height > 0 { stripContent
                     .frame(width: strip.width, height: strip.height, alignment: .top)
                     .background(Theme.background)
@@ -96,6 +100,8 @@ struct BroadcastMap: View {
         .onDisappear { engine?.pause(); clock.mixMap = nil; RaceActivityController.shared.end() }
         .onChange(of: phase) { _, value in
             engine?.timingOnly = value == .background && !clock.mixing
+            if value == .background { wasAway = true }
+            if value == .active && wasAway { wasAway = false; returns += 1 }
             // Leaving stops a search for the race start. Pick it up again on return.
             if value == .inactive && liningUp { searchCutShort = true }
             if value == .active && searchCutShort {

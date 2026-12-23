@@ -104,23 +104,26 @@ enum PipMix {
           out.srcObject=stream;
           out.addEventListener('pause',()=>{ if(active){ race()?.pause(); nodes.forEach(n=>{ try{n.stop();}catch{} }); planned=null; } });
           out.addEventListener('play',()=>{ if(active) race()?.play().catch(()=>{}); });
-          out.addEventListener('webkitpresentationmodechanged',()=>{ if(active && stats.shown && out.webkitPresentationMode==='inline'){ const v=race(), early=performance.now()-stats.at<2500; window.__pitMix.stop(); if(early){ v?.play().catch(()=>{}); window.__pitTransport('pipOn',0); } else v?.pause(); } if(out.webkitPresentationMode==='picture-in-picture') stats.shown=true; });
+          out.addEventListener('enterpictureinpicture',()=>{ stats.shown=true; });
+          // Closed from the window itself: stop the race too.
+          out.addEventListener('leavepictureinpicture',()=>{ if(active && stats.shown){ const v=race(); window.__pitMix.stop(); v?.pause(); } });
           draw(); const warm=setInterval(draw,200); setTimeout(()=>clearInterval(warm),2000);
           await out.play().catch(e=>{ stats.error='play '+e.name; });
           return out.webkitSupportsPresentationMode && out.webkitSupportsPresentationMode('picture-in-picture') ? 'ready' : 'waiting';
         },
         async start(){
           const v=race();
-          if(!out || !v || v.paused || v.playbackRate!==1 || !(window.__pitStore&&window.__pitStore.chunks.length)) return 'no';
-          if(!out.webkitSupportsPresentationMode('picture-in-picture')) return 'no';
+          if(!out) return 'not ready'; if(!v || v.paused || v.playbackRate!==1) return 'not playing'; if(!(window.__pitStore&&window.__pitStore.chunks.length)) return 'no sound yet';
+          if(out.webkitPresentationMode==='picture-in-picture') return 'jammed';
+          if(!out.webkitSupportsPresentationMode('picture-in-picture')) return 'not supported';
           was=v.muted; active=true; planned=null; window.__pitMixing=true; window.__pitMix.closed=false;
           Object.assign(stats,{draws:0,from:v.currentTime,at:performance.now(),dark:0,looks:0,loud:0,resumed:0,error:'',shown:false});
           // The window first: everything else can happen a moment later.
           out.webkitSetPresentationMode('picture-in-picture');
           ctx.resume().catch(()=>{});
           draw(); timer=setInterval(draw,1000/FPS); keeper=setInterval(keep,400);
-          for(let i=0;i<8 && out.webkitPresentationMode!=='picture-in-picture';i++){ await new Promise(r=>setTimeout(r,45)); if(i===3) out.webkitSetPresentationMode('picture-in-picture'); }
-          if(out.webkitPresentationMode!=='picture-in-picture'){ window.__pitMix.stop(); return 'no'; }
+          for(let i=0;i<36 && !stats.shown;i++) await new Promise(r=>setTimeout(r,50));
+          if(!stats.shown){ window.__pitMix.stop(); return 'refused'; }
           v.muted=true; out.muted=was; if(out.paused) out.play().catch(()=>{});
           keep();
           return 'on';

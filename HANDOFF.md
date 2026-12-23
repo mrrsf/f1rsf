@@ -177,3 +177,13 @@ Auto is an optional local Vision reader on the RacingLap pane. It samples visibl
 - Logs now say `REALLY OPEN` / `REALLY SHUT` from iOS's own events, and `Settled after coming back`.
 - New `pip.enter` button in the player's top bar (`popOut()`): opens the window while the app is in front. It survives leaving and coming back until closed.
 - He asked again to pipe the stream straight into a native player. Declined again for the unofficial rebroadcast site.
+
+## Small window rebuilt, 1.0.47 (23 Dec 2026). Replaces every earlier note about leaving the app
+
+- His 1.0.46 log proved it: asked after the app starts closing, iOS shuts the window within ~0.1 s every time, and repeated asks jam the page player ("picture-in-picture, no window", grey placeholder on screen). The one window that really opened had been asked for while the app was in front.
+- Now: `.defersSystemGestures(on: .bottom)` while the race plays, `SwipeAway` watches the bottom edge, `VideoClock.float(from:)` opens the window in front, waits for `enterpictureinpicture`, then sends the app Home (`suspend` selector, private: fine for ad hoc, not for the App Store). Never asks once closing. Leaving any other way (notification, lock button) opens no window, and the race resumes on return.
+- Hiding the Home bar cancels deferral, so it's no longer hidden while the swipe is armed.
+- Map+video window (`PipMix`) is on by default again. Its earlier refusals had the same cause. If it can't keep up outside the app, `mixBadKey` switches that build to plain video.
+- A jammed player reloads itself where it was.
+- Map vanishing after coming back: not reproduced. Likely a drag cut short (`held` left off screen) or a transition frozen by the app closing. Both removed, and the panel is redrawn on return. `[map] Back:` logs where it is.
+- Not tested on a real iPhone.

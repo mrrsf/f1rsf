@@ -25,7 +25,7 @@ import AVKit
     /// Playback speed. Above 2x the sound is off and the picture drops to the lightest quality.
     @Published private(set) var rate = 1.0
     /// Out of the app with the video carrying on in the system's small window.
-    private(set) var leftForPip = false
+    @Published private(set) var leftForPip = false
     static let speeds = [1, 1.5, 2, 4, 6]
     static func label(_ rate: Double) -> String { (rate == rate.rounded() ? String(Int(rate)) : String(rate)) + "×" }
 
@@ -51,7 +51,7 @@ import AVKit
     private static var mixBadKey: String { "pitwall.mix.bad." + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") }
     private var mixAllowed: Bool {
         let defaults = UserDefaults.standard
-        return webEngine && native == nil && rate == 1 && defaults.bool(forKey: "pitwall.player.mapWindow") && !defaults.bool(forKey: Self.mixBadKey)
+        return webEngine && native == nil && rate == 1 && defaults.object(forKey: "pitwall.player.mapWindow") as? Bool != false && !defaults.bool(forKey: Self.mixBadKey)
     }
 
     func prepareMix() {
@@ -71,21 +71,34 @@ import AVKit
         web.callAsyncJavaScript("window.__pitMix.map(JSON.parse(map)); window.__pitMix.focus(focus)", arguments: ["map": map, "focus": mixFocus], in: frame, in: .page) { _ in }
     }
 
-    /// Leaving the app: carry on in the system's small window, with the map if possible. Coming back puts the video where it was.
-    /// There's only a moment before iOS stops the app, so the map was sent earlier and this just flips the switch.
+    /// Swiping up in the player: open iOS's small window while Pit Wall is still in front, then go to the Home Screen.
+    var canFloat: Bool { native == nil && ready && (tick.running || tick.buffering) && !leftForPip }
+    private var opening = false
     private var extraTime = UIBackgroundTaskIdentifier.invalid
-    func leaveApp() {
-        guard native == nil, ready, tick.running || tick.buffering, !leftForPip, let web, let frame else { return }
-        leftForPip = true
-        mixing = mixPrepared && mapReady && mixAllowed
+
+    func float(from source: String) {
+        guard canFloat, !opening, let web, let frame else { return }
+        opening = true
         holdOpen()
-        web.callAsyncJavaScript(LeaveScript.leave, arguments: ["mix": mixing], in: frame, in: .page) { [weak self] result in
-            let answer = (try? result.get()) as? String ?? "no answer"
-            if answer != "map and video" { self?.mixing = false }
-            AppLog.add("window", "Leaving the app\(PlayerHub.shared.mini ? " from the small window" : ""): \(answer)")
+        mixing = mixPrepared && mapReady && mixAllowed
+        let map = mixing, began = Date()
+        Task { @MainActor in
+            defer { opening = false }
+            let answer = (try? await web.callAsyncJavaScript(LeaveScript.open, arguments: ["mix": map], in: frame, contentWorld: .page)) as? String ?? "no answer"
+            let opened = answer.hasPrefix("map and video") || answer.hasPrefix("video only")
+            mixing = answer.hasPrefix("map and video")
+            AppLog.add("window", "Small window (\(source)): \(answer), \(Int(Date().timeIntervalSince(began) * 1000)) ms")
+            if answer.hasPrefix("jammed") { audioLost = true }
+            leftForPip = opened
+            if !opened { letGo() }
+            guard UIApplication.shared.applicationState == .active, opened || source == "swipe" else { return }
+            // Let the window settle, then leave the way the Home gesture would.
+            try? await Task.sleep(for: .milliseconds(opened ? 250 : 0))
+            UIApplication.shared.perform(NSSelectorFromString("suspend"))
         }
     }
-    /// Asks iOS for time after closing, so the page isn't frozen while it's still getting the window open.
+
+    /// Asks iOS for time after closing, so nothing is frozen while the window takes over.
     private func holdOpen() {
         letGo()
         extraTime = UIApplication.shared.beginBackgroundTask(withName: "Race window") { [weak self] in
@@ -97,22 +110,19 @@ import AVKit
         UIApplication.shared.endBackgroundTask(extraTime)
         extraTime = .invalid
     }
-    /// The app has now really closed. Ask again if the window isn't there.
-    func nudgeWindow() {
-        guard leftForPip, !mixing, let web, let frame else { return }
-        web.callAsyncJavaScript("window.__pitLeave?.check('closed app')", arguments: [:], in: frame, in: .page) { _ in }
-    }
-    /// Opens iOS's floating window now, or closes it.
-    func popOut() {
-        guard native == nil else { send("pip"); return }
-        guard let web, let frame else { return }
-        web.callAsyncJavaScript(LeaveScript.popOut, arguments: [:], in: frame, in: .page) { result in
-            AppLog.add("window", "Pop out: \((try? result.get()) as? String ?? "no answer")")
-        }
-    }
+
+    /// Left some other way (a notification, the lock button): iOS pauses the race, so carry on afterwards.
+    private var playingWhenLeft = false
+    func willLeave() { if native == nil && !leftForPip { playingWhenLeft = tick.running } }
+
     func returnToApp() {
         letGo()
-        guard leftForPip else { return }
+        guard !opening else { return }
+        guard leftForPip else {
+            if playingWhenLeft && native == nil && !tick.running { send("play") }
+            playingWhenLeft = false
+            return
+        }
         leftForPip = false
         mixing = false
         guard let web, let frame else { return }
@@ -123,7 +133,9 @@ import AVKit
                 try? await Task.sleep(for: .seconds(2.5))
                 guard let self, !self.leftForPip, let web = self.web, let frame = self.frame else { return }
                 let state = try? await web.callAsyncJavaScript(LeaveScript.after, arguments: [:], in: frame, contentWorld: .page)
-                AppLog.add("window", "Settled after coming back: \(state as? String ?? "no answer")")
+                let text = state as? String ?? "no answer"
+                AppLog.add("window", "Settled after coming back: \(text)")
+                if text.hasPrefix("jammed") { self.audioLost = true }   // reloads the player where it was
             }
             AppLog.add("window", "What happened: \(whole?["trail"] as? String ?? "no answer")")
             guard let report = open(whole?["report"] as? String) else { return }
