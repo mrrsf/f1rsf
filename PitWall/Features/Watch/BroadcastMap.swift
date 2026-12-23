@@ -41,6 +41,7 @@ struct BroadcastMap: View {
     @State private var liningUp = false
     @State private var lineUpFailed = false
     @State private var searchWithVideo = false
+    @MainActor private static var tried = Set<String>()
     @AppStorage("pitwall.map.scale") private var mapScale = 0.29
     @State private var resync = 0
 
@@ -408,6 +409,8 @@ struct BroadcastMap: View {
               clock.ready, let engine, shown != nil, let origin = row.timestamp else { return }
         // The other players can't peek, so offer to search with the video itself.
         guard clock.webEngine || searchWithVideo else { lineUpFailed = true; return }
+        // One automatic try per recording each time the app is open. After that it's his choice.
+        if !searchWithVideo && resync == 0 && !Self.tried.insert(savedKey).inserted { lineUpFailed = true; return }
         lineUpFailed = false
         // Let the viewer's own video get going first.
         for _ in 0..<30 where !(clock.tick.running && clock.tick.duration > 0) {
@@ -424,21 +427,24 @@ struct BroadcastMap: View {
         }
         AppLog.add("sync", useVideo ? "Searching with the video" : "Peeking ahead for a lap change")
         let began = Date()
-        var looks = 0, supported = true
-        let found = await LapFinder.offset(duration: clock.tick.duration,
+        var strikes = 0
+        var looks = 0, supported = true, busy = false
+        let found = await LapFinder.offset(duration: clock.tick.duration, laps: engine.state.totalLaps ?? 0,
                                            lapTime: { engine.lapStart($0)?.timeIntervalSince(origin) }) { time in
-            guard supported, looks < 40 else { return nil }
+            guard supported, !busy, looks < 26, Date().timeIntervalSince(began) < (useVideo ? 60 : 40) else { return nil }
             looks += 1
             if useVideo { return await lapInVideo(at: time) }
             let answer = await clock.peek(at: time)
-            supported = answer.supported
+            supported = answer.state != .unsupported
+            // Two stalls in his own video and the search stops.
+            if answer.state == .busy || clock.tick.buffering { strikes += 1; busy = strikes >= 2 }
             guard let image = answer.image else { return nil }
             return await CaptionReader.lap(in: image)
         }
         guard !Task.isCancelled else { return }
         let detail = "\(looks) looks, \(Int(Date().timeIntervalSince(began)))s"
         guard let found, abs(found) < 7200, adjustment == 0 else {
-            AppLog.add("sync", supported ? "Couldn't find a lap change (\(detail))" : "This player can't peek ahead")
+            AppLog.add("sync", busy ? "Stopped looking so the video could keep up (\(detail))" : supported ? "Couldn't find a lap change (\(detail))" : "This player can't peek ahead")
             lineUpFailed = true
             return
         }

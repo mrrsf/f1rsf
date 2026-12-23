@@ -137,14 +137,16 @@ import AVKit
         return UIImage(data: data)?.cgImage
     }
     /// The top-left corner of the picture at another moment, without moving the viewer's video.
-    func peek(at time: Double) async -> (image: CGImage?, supported: Bool) {
-        guard webEngine, native == nil, let web, let frame else { return (nil, false) }
+    func peek(at time: Double) async -> (image: CGImage?, state: Peek) {
+        guard webEngine, native == nil, let web, let frame else { return (nil, .unsupported) }
         let answer = try? await web.callAsyncJavaScript("return window.__pitPeek ? await window.__pitPeek(t) : 'none'",
                                                         arguments: ["t": time], in: frame, contentWorld: .page)
-        guard let text = answer as? String, text != "none" else { return (nil, false) }
-        guard text.count < 2_000_000, let data = Data(base64Encoded: text) else { return (nil, true) }
-        return (UIImage(data: data)?.cgImage, true)
+        guard let text = answer as? String, text != "none" else { return (nil, .unsupported) }
+        if text == "busy" { return (nil, .busy) }
+        guard text.count < 2_000_000, let data = Data(base64Encoded: text) else { return (nil, .fine) }
+        return (UIImage(data: data)?.cgImage, .fine)
     }
+    enum Peek { case fine, unsupported, busy }
     func endPeek() {
         guard let web, let frame else { return }
         web.callAsyncJavaScript("if(window.__pitPeekEnd) window.__pitPeekEnd()", arguments: [:], in: frame, in: .page) { _ in }

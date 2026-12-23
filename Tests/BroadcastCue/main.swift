@@ -83,13 +83,13 @@ func shows(_ video: Double, cut: Double = 0, blind: (Double) -> Bool = { _ in fa
     return (1...57).last { starts($0)! <= t }
 }
 var looks = 0
-let clean = await LapFinder.offset(duration: 7799, lapTime: starts) { looks += 1; return shows($0) }
+let clean = await LapFinder.offset(duration: 7799, laps: 57, lapTime: starts) { looks += 1; return shows($0) }
 precondition(abs(clean! + 1067) <= 0.6 && looks <= 14, "\(clean!) \(looks)")
-let patchy = await LapFinder.offset(duration: 7799, lapTime: starts) { t in shows(t, blind: { Int($0) % 11 == 0 }) }
+let patchy = await LapFinder.offset(duration: 7799, laps: 57, lapTime: starts) { t in shows(t, blind: { Int($0) % 11 == 0 }) }
 precondition(patchy == nil || abs(patchy! + 1067) <= 1.5)
-let edited = await LapFinder.offset(duration: 7799, lapTime: starts) { shows($0, cut: 300) }
+let edited = await LapFinder.offset(duration: 7799, laps: 57, lapTime: starts) { shows($0, cut: 300) }
 precondition(edited == nil || abs(edited! + 1067) <= 0.6 || abs(edited! + 767) <= 0.6)
-let nothing = await LapFinder.offset(duration: 7799, lapTime: starts) { _ in nil }
+let nothing = await LapFinder.offset(duration: 7799, laps: 57, lapTime: starts) { _ in nil }
 precondition(nothing == nil)
 precondition(Focus.merge(onScreen: ["1"], heard: ["12"]) == ["1", "12"])
 precondition(Focus.merge(onScreen: ["1"], heard: ["16", "44"]) == ["16", "44"])
@@ -118,3 +118,14 @@ precondition(FloatMath.settle(box, velocity: .zero, in: screen) == .here(box))
 precondition(FloatMath.settle(box, velocity: CGPoint(x: 1200, y: -900), in: screen) == .here(CGRect(x: 428, y: 4, width: 320, height: 180)))
 if case .offRight = FloatMath.settle(box.offsetBy(dx: 300, dy: 0), velocity: CGPoint(x: 2500, y: 0), in: screen) {} else { preconditionFailure() }
 print("Floating window tests passed")
+
+// Malaysia 2026 style: a four hour recording, a race an hour and a half late, a long red flag, no graphics before it.
+let late: (Int) -> Double? = { lap in (1...56).contains(lap) ? 5600 + Double(lap - 1) * 111 + (lap > 14 ? 3300 : 0) : nil }
+var lateLooks = 0
+let malaysia = await LapFinder.offset(duration: 14752, laps: 56, lapTime: late) { video in
+    lateLooks += 1
+    let t = video - 420
+    return t < 5600 ? nil : (1...56).last { late($0)! <= t }
+}
+precondition(abs((malaysia ?? 0) + 420) <= 0.6 && lateLooks <= 14, "\(String(describing: malaysia)) \(lateLooks)")
+print("Late race found in \(lateLooks) looks")
