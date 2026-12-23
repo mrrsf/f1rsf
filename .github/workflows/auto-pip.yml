@@ -20,9 +20,9 @@ jobs:
           set -eo pipefail
           ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next((d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in v if d["name"].startswith("iPad Pro")), ""))')
           APP="$RUNNER_TEMP/Check.app"; mkdir -p "$APP"
-          cp Tests/PlayerAudio/*.mp4 "$APP/"
+          cp Tests/AutoPip/clip.mp4 "$APP/"
           SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          xcrun --sdk iphonesimulator swiftc -swift-version 5 -sdk "$SDK" -target "$(uname -m)-apple-ios17.0-simulator" -o "$APP/Check" Tests/AutoPip/main.swift
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -sdk "$SDK" -target "$(uname -m)-apple-ios17.0-simulator" -o "$APP/Check" Tests/AutoPip/main.swift Tests/AutoPip/MapWindow.swift
           cat > "$APP/Info.plist" <<'PL'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -33,10 +33,10 @@ jobs:
           xcrun simctl install "$ID" "$APP"
           xcrun simctl launch "$ID" com.apple.Preferences || true; sleep 5
           mkdir -p shots
-          for MODE in hum voice stream full; do
+          for MODE in keep detach; do
             echo "##### $MODE"
-            (sleep 12; xcrun simctl launch "$ID" com.apple.Preferences; sleep 26; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE.jpg") >/dev/null 2>&1 &
-            perl -e 'alarm 95; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck $MODE 2>&1 | grep CHECK | cut -c1-420 || true
+            (sleep 12; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-0.jpg"; xcrun simctl launch "$ID" com.apple.Preferences; sleep 24; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-1.jpg"; sleep 5; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-2.jpg"; xcrun simctl launch "$ID" com.rsf.pitwall.audiocheck; sleep 5; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-3.jpg") >/dev/null 2>&1 &
+            perl -e 'alarm 100; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck $MODE 2>&1 | grep CHECK | cut -c1-420 || true
             wait
             xcrun simctl terminate "$ID" com.rsf.pitwall.audiocheck || true
             xcrun simctl terminate "$ID" com.apple.Preferences || true
