@@ -8,6 +8,7 @@ final class Video: UIView { override class var layerClass: AnyClass { AVPlayerLa
     var window: UIWindow?
     var player: AVPlayer!
     var map: MapWindow!
+    var plain: AVPictureInPictureController?
     let mode = CommandLine.arguments.dropFirst().first ?? "keep"
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -31,11 +32,13 @@ final class Video: UIView { override class var layerClass: AnyClass { AVPlayerLa
         map.changed = { [mode] on in print("CHECK away \(on)"); if mode == "detach" { layer.player = on ? nil : self.player } }
         map.failed = { print("CHECK FAILED") }
         map.enabled = true; map.automatic = true
+        if mode == "both" { plain = AVPictureInPictureController(playerLayer: layer); plain?.canStartPictureInPictureAutomaticallyFromInline = false }
+        if mode.hasPrefix("button") { if mode == "button-both" { plain = AVPictureInPictureController(playerLayer: layer); plain?.canStartPictureInPictureAutomaticallyFromInline = false }; Task { try? await Task.sleep(for: .seconds(6)); self.map.toggle() } }
         player.play()
         Task {
             for i in 0..<55 {
                 try? await Task.sleep(for: .seconds(1))
-                print("CHECK \(i) state \(UIApplication.shared.applicationState.rawValue) pip \(map.pip?.isPictureInPictureActive == true) possible \(map.pip?.isPictureInPicturePossible == true) pictures \(map.pictures) withMap \(map.withMap) time \(Int(player.currentTime().seconds)) rate \(player.rate)")
+                print("CHECK \(i) plain \(plain?.isPictureInPictureActive == true) state \(UIApplication.shared.applicationState.rawValue) pip \(map.pip?.isPictureInPictureActive == true) possible \(map.pip?.isPictureInPicturePossible == true) pictures \(map.pictures) withMap \(map.withMap) time \(Int(player.currentTime().seconds)) rate \(player.rate)")
             }
             print("CHECK DONE"); exit(0)
         }

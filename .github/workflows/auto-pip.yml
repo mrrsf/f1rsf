@@ -15,9 +15,33 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "27.2"
-      - name: Read a timing tower
-        continue-on-error: true
-        run: swiftc -O -swift-version 5 Tests/AutoPip/read/*.swift -o /tmp/read && /tmp/read
+      - name: Leave the app and watch the window
+        run: |
+          set -eo pipefail
+          ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next((d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in k for d in v if d["name"].startswith("iPad Pro")), ""))')
+          APP="$RUNNER_TEMP/Check.app"; mkdir -p "$APP"
+          cp Tests/AutoPip/clip.mp4 "$APP/"
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          xcrun --sdk iphonesimulator swiftc -swift-version 5 -sdk "$SDK" -target "$(uname -m)-apple-ios17.0-simulator" -o "$APP/Check" Tests/AutoPip/main.swift Tests/AutoPip/MapWindow.swift
+          cat > "$APP/Info.plist" <<'PL'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.rsf.pitwall.audiocheck</string><key>CFBundleExecutable</key><string>Check</string><key>CFBundleName</key><string>Check</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>1.0</string><key>UILaunchScreen</key><dict/><key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array><key>UIBackgroundModes</key><array><string>audio</string></array><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict><key>UISceneConfigurationName</key><string>Main</string><key>UISceneDelegateClassName</key><string>Check</string></dict></array></dict></dict></dict></plist>
+          PL
+          codesign -s - --force "$APP"
+          xcrun simctl bootstatus "$ID" -b >/dev/null
+          xcrun simctl install "$ID" "$APP"
+          xcrun simctl launch "$ID" com.apple.Preferences || true; sleep 5
+          mkdir -p shots
+          for MODE in clean both button-clean button-both; do
+            echo "##### $MODE"
+            (sleep 11; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-0.jpg"; xcrun simctl launch "$ID" com.apple.Preferences; sleep 14; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-1.jpg"; sleep 6; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-2.jpg"; xcrun simctl launch "$ID" com.rsf.pitwall.audiocheck; sleep 6; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-3.jpg"; xcrun simctl launch "$ID" com.apple.Preferences; sleep 6; xcrun simctl io "$ID" screenshot --type=jpeg "shots/$MODE-4.jpg") >/dev/null 2>&1 &
+            perl -e 'alarm 95; exec @ARGV' xcrun simctl launch --console-pty "$ID" com.rsf.pitwall.audiocheck $MODE 2>&1 | grep CHECK | cut -c1-420 || true
+            wait
+            xcrun simctl terminate "$ID" com.rsf.pitwall.audiocheck || true
+            xcrun simctl terminate "$ID" com.apple.Preferences || true
+          done
+          for f in shots/*.jpg; do sips -Z 900 "$f" >/dev/null; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
